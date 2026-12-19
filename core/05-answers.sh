@@ -428,6 +428,13 @@ USAGE
   ./install.sh --list-commands                  Affiche les fonctions utilisables avec --run.
   ./install.sh --help | -h                      Cette aide.        ./install.sh --version   Version.
 
+INSTALLER UN SEUL SERVICE
+  Méthode recommandée : dans le fichier de réponses, mets ENABLE_<SERVICE> à "keep" pour le service voulu et à "skip" pour tous
+  les autres (skip = ne touche à rien), puis lance  sudo ./install.sh . Les étapes communes (paquets, réseau, stockage, secrets) sont
+  rejouées sans dégât. Pour un service déjà installé dont tu changes seulement les paramètres : "run".
+  Avancé : ./install.sh --run create_<service> (liste dans --list-commands) ne lance QUE la création de l'invité : sans les
+  étapes préalables (image cloud, secrets générés, dossiers DATA, règles de pare-feu). À réserver aux cas où ces étapes sont déjà faites.
+
 VARIABLES D'ENVIRONNEMENT
   ANSWERS_CHECK=false     Ne pas s'arrêter pour les variables nouvelles (équivaut à --skip-answers-check).
   ANSWERS_SAVE=false      Ne pas générer le fichier de réponses après une installation interactive.
@@ -464,6 +471,9 @@ FONCTIONS UTILISABLES AVEC  ./install.sh --run <fonction>
                           docker_update_check  docker_update_apply  deploy_arr_stack  arr_status  arr_logs  arr_vpn_check
   Authelia (CT 112)      auth_user_reset [mdp]  auth_notifications  auth_logs  auth_restart  reconfigure_auth
   Cartes (VM 113)        maps_status  maps_logs  maps_rebuild
+  Création d'un invité   create_swag_ct  create_docker_vm  create_files_vm  create_wireguard_ct  create_node_ct  create_mail_ct  create_dns_ct
+  (avancé, voir --help)  create_monitor_ct  create_ai_ct  create_auth_ct  create_maps_vm  create_xmrig_ct  create_xmrig_monitor  create_webapp_ct <nom>
+                         XMRig seul : configure_hugepages  configure_msr_optimization  create_xmrig_ct  create_xmrig_monitor
   Autres services        node_restart  node_logs  node_backup_mongo  node_fix_mongo_kernel  mail_add_account  mail_dkim  mail_check  mail_logs
                          crowdsec_status  crowdsec_ban|unban  monitor_list  monitor_logs  repair_webmin  diagnose_webmin
 CMD_EOF

@@ -1,4 +1,4 @@
-# MAP — proxmox-homelab-install v2.65.1 (modulaire, générée par split-modules.py)
+# MAP — proxmox-homelab-install v2.65.2 (modulaire, générée par split-modules.py)
 
 Chargement dans l'ordre de `MANIFEST` (`install.sh`). `./build.sh > fichier.sh` produit le script monolithique.
 
@@ -8,7 +8,7 @@ Chargement dans l'ordre de `MANIFEST` (`install.sh`). `./build.sh > fichier.sh` 
 |---|---|---|---|
 | `core/00-config.sh` | 830 | CONFIGURATION | `detect_lan_ip`:169 |
 | `core/04-answers-schema.sh` | 417 | SCHÉMA DU FICHIER DE RÉPONSES (SOURCE UNIQUE DES VARIABLES) | `answers_schema_text`:13 |
-| `core/05-answers.sh` | 495 | FICHIER DE RÉPONSES JSON : CRÉATION, FUSION, DOCUMENTATION | `answers_forbidden_name`:51, `answers_require_jq`:60, `answers_schema_load`:77, `answers_schema_stream`:92, `answers_template_json`:106, `answers_merge_json`:121, `answers_doc_text`:162, `answers_doc_write`:260, `answers_describe`:266, `answers_update_file`:295, `answers_offer_template`:365, `answers_check_new_vars`:384, `usage_text`:403, `commands_text`:442 |
+| `core/05-answers.sh` | 505 | FICHIER DE RÉPONSES JSON : CRÉATION, FUSION, DOCUMENTATION | `answers_forbidden_name`:51, `answers_require_jq`:60, `answers_schema_load`:77, `answers_schema_stream`:92, `answers_template_json`:106, `answers_merge_json`:121, `answers_doc_text`:162, `answers_doc_write`:260, `answers_describe`:266, `answers_update_file`:295, `answers_offer_template`:365, `answers_check_new_vars`:384, `usage_text`:403, `commands_text`:449 |
 | `core/10-logging-checks.sh` | 75 | LOGGING | `log`:11, `info`:21, `warn`:25, `die`:29, `check_root`:49, `check_proxmox`:54 |
 | `core/15-answers-load.sh` | 242 | FICHIER DE RÉPONSES | `answers_load_json`:10, `answers_expand_refs`:60, `load_answers_file`:71, `secrets_stored_value`:120, `secrets_load`:129, `secrets_persist`:142, `answers_save_run`:181 |
 | `core/20-cleanup.sh` | 252 | NETTOYAGE PRÉALABLE | `service_mode_parse`:10, `destroy_homelab_resource`:28, `purge_service_leftovers`:78, `resolve_service_modes`:108, `normalize_service_flags`:237 |

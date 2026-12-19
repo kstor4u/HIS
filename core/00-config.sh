@@ -54,7 +54,7 @@ export DEBIAN_FRONTEND=noninteractive
 export LC_ALL=C.UTF-8 LANG=C.UTF-8
 unset LANGUAGE LC_CTYPE LC_MESSAGES LC_COLLATE LC_TIME LC_NUMERIC LC_MONETARY 2>/dev/null || true
 
-SCRIPT_VERSION="2.65.1"
+SCRIPT_VERSION="2.65.2"
 
 # ---------------------------------------------------------------------------
 # Modules

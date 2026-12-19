@@ -1,4 +1,4 @@
-# Variables du fichier de réponses (installateur v2.65.1)
+# Variables du fichier de réponses (installateur v2.65.2)
 
 Fichier généré par `./install.sh --init-answers` / `--update-answers` : ne pas l'éditer, il est régénéré.
 Une variable en particulier : `./install.sh --describe NOM` (ou le début d'un nom, ex. `NEXTCLOUD_`).
