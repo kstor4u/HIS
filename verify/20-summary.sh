@@ -109,6 +109,7 @@ show_summary() {
             echo "  Home Assistant:"
             echo "    Local     : http://${DOCKER_IP%%/*}:${HOMEASSISTANT_HTTP_PORT}"
             echo "    LAN       : http://${LAN_IP}:${HOMEASSISTANT_HTTP_PORT}"
+            [[ -z "${SUBDOMAIN_ALL[HOMEASSISTANT_SUBDOMAIN]:-}" ]] || echo "    Via SWAG  : $(sd_fqdns HOMEASSISTANT_SUBDOMAIN | sed 's#\([^ ]*\)#https://\1#g')"
             echo "    SHARED    : ${DOCKER_SHARED_MOUNT} (lecture seule)"
             echo
         fi
@@ -245,6 +246,24 @@ show_summary() {
     echo "  Restauration : $([[ "$ENABLE_RESTORE_TEST" == "true" ]] && echo "test automatique (${RESTORE_TEST_CALENDAR})   (./install.sh --run restore_test_now | restore_test_status)" || echo "désactivé")"
     echo "  Images Docker: mode ${DOCKER_UPDATE_MODE} (${DOCKER_UPDATE_CALENDAR})   (./install.sh --run docker_update_check | docker_update_apply)"
     echo
+
+    if [[ "${ENABLE_AUTH:-false}" == "true" ]]; then
+        echo "Authelia (connexion unique):"
+        echo "  CTID      : ${AUTH_ID}  (${AUTH_IP})"
+        echo "  Portail   : $(auth_portal_url)"
+        echo "  Compte    : $(auth_user_name) / ${AUTH_PASSWORD}   (politique ${AUTH_POLICY})"
+        echo "  Codes     : ./install.sh --run auth_notifications  (inscription TOTP, mot de passe oublié)"
+        echo
+    fi
+
+    if [[ "${ENABLE_MAPS:-false}" == "true" ]]; then
+        echo "Cartes (Headway, OpenStreetMap):"
+        echo "  VMID      : ${MAPS_ID}  (${MAPS_IP}), zone ${MAPS_AREA}"
+        echo "  Adresse   : $(maps_public_url)   (protection : $(maps_auth_mode), ${MAPS_RATE} req/s par IP)"
+        [[ "$(maps_auth_mode)" == "basic" ]] && echo "  Compte    : $(maps_basic_user) / ${MAPS_BASIC_PASSWORD}"
+        echo "  Construction : plusieurs heures au premier démarrage ; ./install.sh --run maps_status"
+        echo
+    fi
 
     if [[ "$ENABLE_NODE" == "true" ]]; then
 

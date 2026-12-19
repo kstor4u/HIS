@@ -54,7 +54,7 @@ export DEBIAN_FRONTEND=noninteractive
 export LC_ALL=C.UTF-8 LANG=C.UTF-8
 unset LANGUAGE LC_CTYPE LC_MESSAGES LC_COLLATE LC_TIME LC_NUMERIC LC_MONETARY 2>/dev/null || true
 
-SCRIPT_VERSION="2.61.0"
+SCRIPT_VERSION="2.65.1"
 
 # ---------------------------------------------------------------------------
 # Modules
@@ -79,6 +79,9 @@ ENABLE_WIREGUARD=""
 # NODE (CT Node.js + MongoDB) : "skip" par défaut = ni installé ni touché. Mets
 # "keep" pour l'installer ("skip" = ne rien faire, aussi pour un CT existant).
 ENABLE_NODE="skip"
+# AUTH (CT Authelia : connexion unique devant SWAG) et MAPS (VM Headway : cartes OpenStreetMap) : "skip" par défaut.
+ENABLE_AUTH="skip"
+ENABLE_MAPS="skip"
 # MAIL (CT serveur mail autonome) : "skip" par défaut, comme NODE. "keep" pour l'installer.
 ENABLE_MAIL="skip"
 # DNS (CT AdGuard Home : bloqueur de publicités/traqueurs + DNS interne) : "skip" par défaut.
@@ -252,6 +255,17 @@ DOCKER_CORES="2"
 DOCKER_MEMORY="8192"   # Mo. 4096 ne suffit PAS pour Nextcloud+Immich+Sync-in+Jellyfin+HA : la VM gèle (manque de mémoire).
 DOCKER_DISK="64G"
 
+# Données Docker sur un 2e disque virtuel de la VM (par défaut vide = tout reste sur le disque système de la VM).
+#   DOCKER_DATA_STORAGE : storage Proxmox de ce disque (ex. DATA). Les images, couches et cache de build quittent alors
+#                         le disque système (local-lvm) pour ce storage. Vide = désactivé.
+#   DOCKER_DATA_DISK    : taille du 2e disque (provisionnement léger sur DATA).
+#   DOCKER_DATA_SCOPE   : images (défaut : images, couches des conteneurs, cache ; les VOLUMES, donc les bases de données
+#                         Postgres/MariaDB, restent sur le disque rapide) | all (tout /var/lib/docker, volumes compris).
+# Pas de VirtioFS pour cela : overlayfs ne fonctionne pas dessus. Invité existant : ./install.sh --run docker_data_disk_migrate
+DOCKER_DATA_STORAGE=""
+DOCKER_DATA_DISK="100G"
+DOCKER_DATA_SCOPE="images"
+
 # Partage VirtioFS monté aussi sur la VM DOCKER (même dirid que FILES),
 # pour donner aux applis un accès direct à SHARED sans passer par un
 # ré-export réseau (NFS/Samba) depuis la VM FILES. Les conteneurs utilisent
@@ -304,11 +318,17 @@ DOCKER_APPS_GID="${SHARED_GID}"
 # Sous-domaines des services (https://<nom>.<domaine>). UN OU PLUSIEURS noms séparés par des espaces : le
 # premier est le nom principal ; tous ont leur enregistrement DNS, figurent dans le certificat Let's Encrypt
 # et sont servis par SWAG. Un nom ne peut servir qu'à un seul service. Autres : COLLABORA_/ONLYOFFICE_/MAIL_/
-# NODE_/NTFY_/HOMEPAGE_SUBDOMAIN (mêmes règles). Appliquer à une installation existante : ./install.sh --run repair_swag_subdomains
+# NODE_/NTFY_/HOMEPAGE_/PORTAL_/AUTH_/MAPS_SUBDOMAIN (mêmes règles). Dans le fichier de réponses, tous sont réunis
+# dans la section « sous_domaines ». HOMEASSISTANT_/KUMA_/AI_SUBDOMAIN sont VIDES par défaut = service non exposé
+# sur Internet (accès LAN/VPN seulement) ; les remplir publie le service (HTTPS + certificat Let's Encrypt).
+# Appliquer à une installation existante : ./install.sh --run repair_swag_subdomains ; contrôler : --run subdomains_status
 NEXTCLOUD_SUBDOMAIN="cloud"
 SYNCIN_SUBDOMAIN="sync"
 IMMICH_SUBDOMAIN="photos photo"
 JELLYFIN_SUBDOMAIN="media"
+HOMEASSISTANT_SUBDOMAIN=""    # vide = Home Assistant non exposé (LAN/VPN seulement)
+KUMA_SUBDOMAIN=""             # vide = Uptime Kuma non exposé
+AI_SUBDOMAIN=""               # vide = Open WebUI (IA) non exposé
 
 # Portail : page d'accueil unique https://<PORTAIL>.<domaine> avec un lien vers chaque service installé (ct/25-portal.sh).
 # Vue Internet = services exposés par SWAG ; vue réseau local/VPN = + liens d'administration (Proxmox, Kuma, AdGuard...).
@@ -423,6 +443,64 @@ MONGO_ADMIN_PASSWORD=""     # vide = généré et affiché dans le résumé fina
 MONGO_DB="app"              # base utilisée par l'application d'exemple
 NODE_SUBDOMAIN="web"       # <sous-domaine>.${DOMAIN} -> application via SWAG (HTTPS) ; vide = pas de proxy SWAG
 NODE_MONGO_EXPOSE=false     # true = MongoDB joignable sur le réseau privé (10.10.10.107:27017)
+
+# ---------------------------------------------------------------------------
+# AUTH (Authelia, CT LXC avec Docker) : voir ct/63-authelia.sh
+# ---------------------------------------------------------------------------
+
+AUTH_ID="112"
+AUTH_HOSTNAME="auth"
+AUTH_IP="10.10.10.112/24"
+AUTH_GATEWAY="10.10.10.1"
+AUTH_CORES="1"
+AUTH_MEMORY="512"
+AUTH_DISK="4G"
+AUTH_IMAGE="authelia/authelia:4.39"
+AUTH_SUBDOMAIN="auth"       # portail de connexion : <nom>.${DOMAIN}
+AUTH_USER=""                # premier compte ; vide = ADMIN_USER
+AUTH_EMAIL=""               # vide = LE_EMAIL
+AUTH_PASSWORD=""            # vide = généré (fichier des secrets, résumé)
+AUTH_POLICY="one_factor"    # one_factor (mot de passe) | two_factor (+ code TOTP)
+AUTH_SESSION_INACTIVITY="1d"
+AUTH_SESSION_EXPIRATION="7d"
+AUTH_JWT_SECRET=""          # secrets internes : générés et gardés dans le fichier des secrets
+AUTH_SESSION_SECRET=""
+AUTH_STORAGE_KEY=""
+
+# ---------------------------------------------------------------------------
+# MAPS (Headway : cartes OpenStreetMap auto-hébergées, VM) : voir vm/50-maps.sh
+# ---------------------------------------------------------------------------
+
+MAPS_ID="113"
+MAPS_HOSTNAME="maps"
+MAPS_IP="10.10.10.113/24"
+MAPS_GATEWAY="10.10.10.1"
+MAPS_CORES="4"
+MAPS_MEMORY="12288"         # Mo : Elasticsearch + Valhalla pendant la construction
+MAPS_DISK="160G"            # France : ~5 Go d'extrait, plusieurs dizaines de Go pendant la construction
+MAPS_STORAGE=""             # storage du disque ; vide = GUEST_STORAGE (un SSD est fortement conseillé)
+MAPS_SUBDOMAIN="maps"
+MAPS_AREA="France"
+MAPS_PBF_URL="https://download.geofabrik.de/europe/france-latest.osm.pbf"
+MAPS_COUNTRIES="FR"
+MAPS_BBOX="-5.2 41.3 9.6 51.1"   # ouest sud est nord (France métropolitaine)
+MAPS_AUTH="auto"            # auto (Authelia si ENABLE_AUTH, sinon basic) | authelia | basic | none
+MAPS_BASIC_USER=""          # vide = ADMIN_USER
+MAPS_BASIC_PASSWORD=""      # vide = généré (fichier des secrets, résumé)
+MAPS_RATE="30"              # requêtes/s par adresse IP (rafale = 10 x)
+MAPS_BACKUP=false           # inclure la VM dans vzdump (lourd ; tout se reconstruit depuis OSM)
+MAPS_REPO="https://github.com/headwaymaps/headway"
+MAPS_REF="main"
+
+# ---------------------------------------------------------------------------
+# APPLIS WEB (un CT Node + MongoDB par site, section « webapps ») : voir ct/62-webapps.sh
+# ---------------------------------------------------------------------------
+
+WEBAPP_ID_BASE="120"        # premier identifiant de CT essayé pour une nouvelle appli (IP = réseau privé + identifiant)
+WEBAPP_CORES="2"
+WEBAPP_MEMORY="1536"        # Mo (Node + MongoDB)
+WEBAPP_DISK="16G"
+WEBAPP_DNS_CHECK=true       # --webapp-add refuse un nom dont l'enregistrement A ne pointe pas vers l'IP publique
 
 # ---------------------------------------------------------------------------
 # MAIL (serveur mail autonome, CT LXC + docker-mailserver) : voir ct/70-mail.sh

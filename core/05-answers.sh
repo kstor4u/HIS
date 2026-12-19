@@ -36,7 +36,7 @@ def conv($t; $v):
 # Feuilles (variable -> valeur) d'un fichier de réponses : NOM NUL VALEUR NUL ... ; null ignoré ; liste de textes = noms
 # séparés par des espaces (ex. plusieurs sous-domaines) ; les clés « _xxx » sont des métadonnées.
 ANSWERS_JQ_LEAVES='
-del(.sites) | [ .. | objects | to_entries[] | select((.key | startswith("_") | not) and ((.value | type) != "object") and (.value != null)) ]
+del(.sites, .webapps) | [ .. | objects | to_entries[] | select((.key | startswith("_") | not) and ((.value | type) != "object") and (.value != null)) ]
 | .[]
 | .key, "\u0000",
   ( .value | if type == "array"
@@ -106,7 +106,7 @@ ANSWERS_NOTE="null = valeur par défaut du script. Documentation des variables :
 answers_template_json() {
     answers_schema_load
     answers_schema_stream | jq -R -n --arg ver "$SCRIPT_VERSION" --arg note "$ANSWERS_NOTE" "$ANSWERS_JQ_DEFS"'
-        reduce (inputs | split("\u001f")) as $r ({"_version": $ver, "_note": $note, "sites": {}};
+        reduce (inputs | split("\u001f")) as $r ({"_version": $ver, "_note": $note, "sites": {}, "webapps": {}};
             .[$r[0]][$r[1]] = (if $r[3] == "1" then null else conv($r[2]; $r[4]) end))'
 }
 
@@ -127,7 +127,7 @@ answers_merge_json() {
     answers_schema_load
 
     while IFS= read -r -d '' k; do seen["$k"]=1; done < <(
-        jq -j 'del(.sites) | [ .. | objects | to_entries[] | select((.key | startswith("_") | not) and ((.value | type) != "object")) | .key ] | .[] | ., "\u0000"' "$old")
+        jq -j 'del(.sites, .webapps) | [ .. | objects | to_entries[] | select((.key | startswith("_") | not) and ((.value | type) != "object")) | .key ] | .[] | ., "\u0000"' "$old")
 
     for n in "${SCHEMA_ORDER[@]}"; do
         [[ -n "${seen[$n]+x}" ]] && continue
@@ -144,12 +144,12 @@ answers_merge_json() {
 
     answers_schema_stream | jq -R -n --arg ver "$SCRIPT_VERSION" --arg note "$ANSWERS_NOTE" --slurpfile u "$old" \
         --argjson nouveau "$newjson" "$ANSWERS_JQ_DEFS"'
-        ($u[0] | del(.sites) | [ .. | objects | to_entries[] | select((.key | startswith("_") | not) and ((.value | type) != "object")) ] | from_entries) as $user
+        ($u[0] | del(.sites, .webapps) | [ .. | objects | to_entries[] | select((.key | startswith("_") | not) and ((.value | type) != "object")) ] | from_entries) as $user
         | [inputs | split("\u001f")] as $sch
         | ($sch | map(.[1])) as $known
         | {"_version": $ver, "_note": $note}
           + (if ($nouveau | length) > 0 then {"_nouveau": $nouveau} else {} end)
-          + {"sites": ($u[0].sites // {})}
+          + {"sites": ($u[0].sites // {}), "webapps": ($u[0].webapps // {})}
           + (reduce $sch[] as $r ({};
                 .[$r[0]][$r[1]] = (if ($user | has($r[1])) then $user[$r[1]]
                                    elif $r[3] == "0" then conv($r[2]; $r[4])
@@ -216,6 +216,31 @@ DATA (\`<racine>/SHARED\` et \`<racine>/apps\`) et son groupe Unix ; l'infrastru
 Commandes : \`./install.sh --sites-status\` (état), \`./install.sh --site-add domaine.tld [svc1,svc2] [/racine]\` (ajoute au fichier
 et crée les dossiers). Sauvegardes (restic, export USB, source de tirage, fichiers témoins) : tous les sites sont couverts.
 Phase actuelle : dossiers, groupes et sauvegardes ; les services par domaine (SWAG, DNS, applications, mail) viennent ensuite.
+
+## Applis web : un CT Node + MongoDB par site (section \`webapps\`)
+
+Section facultative, à la racine du JSON. Chaque appli a SON CT (Docker : \`node\` + \`mongo\`), sa base, et est publiée par SWAG
+sous ses noms : domaine à part (\`monsite.fr\`, \`www.monsite.fr\` -> \`EXTRA_DOMAINS\`) ou sous-domaine de \`DOMAIN\`
+(\`blog.ipassed.fr\` -> \`SUBDOMAINS\`). Un seul certificat pour tous : chaque nom doit pointer vers la box (enregistrement A).
+
+\`\`\`json
+"webapps": {
+  "monsite": { "domaines": ["monsite.fr", "www.monsite.fr"], "id": 120 },
+  "blog":    { "domaines": ["blog.ipassed.fr"], "memoire": 1024 }
+}
+\`\`\`
+
+| Clé | Effet |
+|---|---|
+| \`domaines\` | noms publiés (certificat + nginx) |
+| \`id\`, \`ip\` | CT et adresse ; défaut : premier identifiant libre depuis \`WEBAPP_ID_BASE\` (figé à la création), IP = réseau privé + id |
+| \`memoire\`, \`coeurs\`, \`disque\` | ressources (défauts \`WEBAPP_MEMORY\`, \`WEBAPP_CORES\`, \`WEBAPP_DISK\`) |
+| \`base\` | base MongoDB de l'appli (défaut : le nom, « - » -> « _ ») |
+
+Dans le CT : \`/opt/webapp/app\` (\`server.js\` + \`package.json\`, écoute sur \`PORT\`=3000 ; \`MONGO_URL\` fournie), base dans
+\`/opt/webapp/mongo-data\`. Commandes : \`--webapps-status\`, \`--webapp-add <nom> <domaine[,domaine2]> [mémoire] [--force]\`,
+\`--webapp-deploy <nom> <dossier>\`, \`--webapp-remove <nom> [purge]\`, \`--run webapp_logs|webapp_restart|webapp_mongo_backup <nom>\`,
+\`--run webapp_mongo_restore <nom> <archive.gz> [ancienne_base]\`. Dumps quotidiens : \`APPS_DIR/backups/db/webapp-<nom>\`.
 EOF_DOC_HEAD
     local g n t desc def
     for g in "${SCHEMA_GROUPS[@]}"; do
@@ -396,6 +421,10 @@ USAGE
   SSH depuis l'extérieur, temporaire (raccourcis de --run ; voir SSH_EXTERNAL).
   ./install.sh --sites-status                   Plusieurs domaines : état des sites (section "sites" du fichier de réponses) et de leurs dossiers.
   ./install.sh --site-add domaine.tld [svc1,svc2] [/racine]   Déclare un site dans le fichier de réponses et crée ses dossiers.
+  ./install.sh --webapps-status                 Applis web (un CT Node + MongoDB par site, section "webapps") : état.
+  ./install.sh --webapp-add <nom> <domaine[,domaine2]> [mémoire_Mo] [--force]   Crée l'appli : CT, SWAG (nginx + certificat), sauvegardes.
+  ./install.sh --webapp-deploy <nom> <dossier>  Copie le dossier (server.js, package.json, public/...) dans le CT et redémarre l'appli.
+  ./install.sh --webapp-remove <nom> [purge]    Retire l'appli (sans purge : CT arrêté et conservé).
   ./install.sh --list-commands                  Affiche les fonctions utilisables avec --run.
   ./install.sh --help | -h                      Cette aide.        ./install.sh --version   Version.
 
@@ -414,8 +443,11 @@ commands_text() {
     cat <<'CMD_EOF'
 FONCTIONS UTILISABLES AVEC  ./install.sh --run <fonction>
   Sites (domaines)       sites_status  site_add <domaine> [svc1,svc2] [/racine]  (aussi --sites-status / --site-add)
+  Applis web (CT/site)   webapps_status  webapp_add <nom> <domaines> [Mo] [--force]  webapp_deploy <nom> <dossier>  webapp_remove <nom> [purge]
+                         webapp_restart|webapp_logs|webapp_mongo_backup <nom>  webapp_mongo_restore <nom> <archive.gz> [ancienne_base]  create_webapp_ct <nom>
   Réseau / certificats   check_letsencrypt  verify_swag_certificate  swag_backup_certs  swag_restore_certs  swag_regenerate_certs
-                         repair_swag_subdomains (applique les sous-domaines choisis)  repair_swag_add_media|photo_alias|office|node|monitor|mail
+                         subdomains_status (sous-domaines demandés / DNS / noms réels du certificat, lecture seule)
+                         repair_swag_subdomains (applique les sous-domaines choisis)  homeassistant_proxy_trust  repair_swag_add_media|photo_alias|office|node|monitor|mail
   Portail (accueil)      portal_apply (régénère la page d'accueil des services après ajout/retrait d'un service)
   SSH depuis l'extérieur ssh_external_on [jours]  ssh_key_sync [--replace]  ssh_external_expand <jours>  ssh_external_off  ssh_external_status  ssh_external_diag  (temporaire, clé SSH seulement ; aussi en option : ./install.sh --ssh_external_expand 7)
   IA locale              ai_gpu_attach (après redémarrage de l'hôte)  ai_pull_models  ai_sync_now  ai_prepare_docs_dir  ai_status  ai_budget
@@ -425,11 +457,13 @@ FONCTIONS UTILISABLES AVEC  ./install.sh --run <fonction>
   Sauvegardes            backup_status  backup_source_export  backup_offsite_run  configure_backup_pull_access  configure_usb_export
                          usb_export_now  usb_marker_generate  db_dump_now  db_dump_status  db_restore_help  restore_test_now  restore_test_status
   Notifications          configure_notify  notify_test  health_check  telegram_chat_id  telegram_test  telegram_totp_show  telegram_totp_reset
-  VM Docker (disque)     docker_disk_grow <ex. 32G>  docker_prune  docker_log_rotation_apply  guests_move_storage [apply] [storage]
+  VM Docker (disque)     docker_disk_grow <ex. 32G>  docker_data_disk_migrate  docker_prune  docker_log_rotation_apply  guests_move_storage [apply] [storage]
   Nextcloud / PHP        nextcloud_optimize  nextcloud_stack_apply  php_cve_check  php_cve_hunt  php_cve_fix  docker_vm_cpu_apply [reboot]
                          nextcloud_photos_setup  nextcloud_photos_scan  nextcloud_photos_classify start|stop|status  nextcloud_photos_status
   Applications           repair_nextcloud_proxy  repair_nextcloud_data_mount  configure_nextcloud_office  repair_syncin_stack  syncin_editors_apply
                           docker_update_check  docker_update_apply  deploy_arr_stack  arr_status  arr_logs  arr_vpn_check
+  Authelia (CT 112)      auth_user_reset [mdp]  auth_notifications  auth_logs  auth_restart  reconfigure_auth
+  Cartes (VM 113)        maps_status  maps_logs  maps_rebuild
   Autres services        node_restart  node_logs  node_backup_mongo  node_fix_mongo_kernel  mail_add_account  mail_dkim  mail_check  mail_logs
                          crowdsec_status  crowdsec_ban|unban  monitor_list  monitor_logs  repair_webmin  diagnose_webmin
 CMD_EOF

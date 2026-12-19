@@ -2,6 +2,84 @@
 #                              DOCKER VM                                      #
 ###############################################################################
 
+###############################################################################
+#        DOCKER : 2e DISQUE POUR LES DONNÉES (DOCKER_DATA_STORAGE)            #
+###############################################################################
+
+# Script exécuté DANS la VM (premier boot par cloud-init, ou migration d'une VM existante). Idempotent.
+# Usage : docker-data-disk.sh <images|all>
+# Formate (si vide) le disque de numéro de série DOCKERDATA, le monte sur /srv/docker-data et monte en « bind » les
+# dossiers Docker voulus. images : containerd, overlay2, image, buildkit ; all : /var/lib/docker et containerd entiers.
+docker_data_disk_script() {
+
+    cat <<'DDS_EOF'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+SCOPE="${1:-images}"
+SERIAL="DOCKERDATA"
+MNT="/srv/docker-data"
+
+if [[ "$SCOPE" == "all" ]]; then
+    DIRS=(containerd docker)
+else
+    DIRS=(containerd docker/overlay2 docker/image docker/buildkit)
+fi
+
+dev=""
+for _ in $(seq 1 60); do
+    dev="$(lsblk -dno PATH,SERIAL 2>/dev/null | awk -v s="$SERIAL" '$2 == s {print $1; exit}')"
+    [[ -n "$dev" ]] || dev="$(ls /dev/disk/by-id/*"${SERIAL}"* 2>/dev/null | head -n 1 || true)"
+    [[ -n "$dev" ]] && break
+    sleep 2
+done
+[[ -n "$dev" ]] || { echo "Disque ${SERIAL} introuvable dans la VM." >&2; exit 1; }
+
+if ! blkid "$dev" > /dev/null 2>&1; then
+    mkfs.ext4 -q -L dockerdata -m 0 "$dev"
+fi
+
+mkdir -p "$MNT"
+grep -q "^LABEL=dockerdata " /etc/fstab \
+    || echo "LABEL=dockerdata ${MNT} ext4 defaults,noatime,nofail 0 2" >> /etc/fstab
+systemctl daemon-reload
+mountpoint -q "$MNT" || mount "$MNT"
+
+# Docker ne doit JAMAIS démarrer si le disque manque (il écrirait sur le disque système).
+for unit in docker containerd; do
+    mkdir -p "/etc/systemd/system/${unit}.service.d"
+    printf '[Unit]\nRequiresMountsFor=%s\n' "$MNT" > "/etc/systemd/system/${unit}.service.d/docker-data-disk.conf"
+done
+systemctl daemon-reload
+
+active=false
+if systemctl is-active --quiet docker 2> /dev/null; then active=true; fi
+systemctl stop docker.socket docker containerd 2> /dev/null || true
+
+for d in "${DIRS[@]}"; do
+    src="/var/lib/${d}"
+    dst="${MNT}/${d}"
+    mountpoint -q "$src" && continue
+    mkdir -p "$dst" "$src"
+    if [[ -n "$(ls -A "$src" 2> /dev/null)" ]]; then
+        command -v rsync > /dev/null 2>&1 || apt-get install -y rsync > /dev/null
+        rsync -aHAX --numeric-ids "${src}/" "${dst}/"
+        mv "$src" "${src}.avant-migration"
+        mkdir -p "$src"
+    fi
+    grep -q " ${src} none bind" /etc/fstab \
+        || echo "${dst} ${src} none bind,nofail 0 0" >> /etc/fstab
+    systemctl daemon-reload
+    mount "$src"
+done
+
+if [[ "$active" == "true" ]]; then
+    systemctl start containerd docker
+fi
+echo "Données Docker (${SCOPE}) sur ${dev} montées depuis ${MNT}."
+DDS_EOF
+}
+
 create_docker_cloud_init() {
 
     info "Création du cloud-init Docker..."
@@ -523,9 +601,16 @@ $(onlyoffice_syncin_hosts_cloudinit)
 EOF
     fi
 
+    # 2e disque des données Docker : préparé AVANT l'installation de Docker (le script le monte sur /var/lib/...).
+    local data_cmd=""
+    if [[ -n "${DOCKER_DATA_STORAGE:-}" ]]; then
+        data_cmd="  - [bash, -c, \"echo $(docker_data_disk_script | base64 -w0) | base64 -d > /usr/local/sbin/docker-data-disk.sh && bash /usr/local/sbin/docker-data-disk.sh ${DOCKER_DATA_SCOPE}\"]"
+    fi
+
     cat >> "$SNIPPET" <<EOF
 
 runcmd:
+${data_cmd}
   - [bash, /usr/local/sbin/install-docker.sh]
   - [bash, /usr/local/sbin/docker-shared-storage.sh]
   - [systemctl, enable, qemu-guest-agent]
@@ -916,9 +1001,28 @@ verify_docker_shared_storage() {
     die "SHARED n'est pas correctement monté dans la VM DOCKER après $(( MAX_ATTEMPTS * 5 ))s. Dernière sortie : ${raw}. Diagnostic : qm guest exec ${VMID} -- bash -c 'findmnt /srv/data; mount | grep virtiofs; dmesg | grep -i virtiofs; ls -la /srv/data'. Les stacks Docker ne doivent pas être démarrées avant correction."
 }
 
+# Contrôle DOCKER_DATA_* (storage actif acceptant les disques de VM, taille, portée).
+check_docker_data_storage() {
+
+    [[ -n "${DOCKER_DATA_STORAGE:-}" ]] || return 0
+
+    [[ "$DOCKER_DATA_DISK" =~ ^[0-9]+G$ ]] || die "DOCKER_DATA_DISK='${DOCKER_DATA_DISK}' invalide (ex. 100G)."
+    [[ "$DOCKER_DATA_SCOPE" == "images" || "$DOCKER_DATA_SCOPE" == "all" ]] \
+        || die "DOCKER_DATA_SCOPE='${DOCKER_DATA_SCOPE}' invalide (images | all)."
+    pvesm status --content images 2> /dev/null \
+        | awk -v s="$DOCKER_DATA_STORAGE" 'NR > 1 && $1 == s && $3 == "active" { found = 1 } END { exit !found }' \
+        || die "DOCKER_DATA_STORAGE='${DOCKER_DATA_STORAGE}' : storage absent, inactif ou n'acceptant pas « images » (pvesm status)."
+}
+
 create_docker_vm() {
 
+    check_docker_data_storage
     create_docker_cloud_init
+
+    if [[ -n "${DOCKER_DATA_STORAGE:-}" ]]; then
+        info "VM DOCKER : 2e disque de ${DOCKER_DATA_DISK} sur ${DOCKER_DATA_STORAGE} pour les données Docker (${DOCKER_DATA_SCOPE})."
+        export VM_EXTRA_DISK="${DOCKER_DATA_STORAGE}:${DOCKER_DATA_DISK%G},serial=DOCKERDATA,discard=on,iothread=1"
+    fi
 
     VM_CPU_TYPE="$DOCKER_CPU_TYPE" create_cloud_vm \
         "$DOCKER_ID" \
@@ -929,6 +1033,8 @@ create_docker_vm() {
         "$DOCKER_IP" \
         "$DOCKER_GATEWAY" \
         "docker-${DOCKER_ID}.yaml"
+
+    unset VM_EXTRA_DISK
 
     info "Configuration VirtioFS de la VM ${DOCKER_ID}..."
 

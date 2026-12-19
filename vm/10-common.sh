@@ -349,6 +349,12 @@ create_cloud_vm() {
     qm set "$VMID" \
         --cicustom "user=local:snippets/${USER_DATA}"
 
+    # Disque supplémentaire éventuel (ex. données Docker), attaché AVANT le premier démarrage.
+    if [[ -n "${VM_EXTRA_DISK:-}" ]]; then
+        qm set "$VMID" --scsi1 "$VM_EXTRA_DISK" \
+            || die "VM ${VMID} : création du 2e disque (${VM_EXTRA_DISK}) impossible (espace ou storage ?)."
+    fi
+
     qm start "$VMID"
 }
 

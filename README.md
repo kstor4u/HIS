@@ -2,7 +2,7 @@
 
 Installateur bash modulaire pour un homelab Proxmox (Nextcloud, Sync-in, Immich, Jellyfin, Home Assistant, Sonarr/Radarr, SWAG, WireGuard, mail, DNS, supervision, XMRig...), plus un serveur de sauvegarde par tirage (`backup-server/`).
 
-Version actuelle : voir `SCRIPT_VERSION` dans `core/00-config.sh` (2.61.0).
+Version actuelle : voir `SCRIPT_VERSION` dans `core/00-config.sh` (2.65.1).
 
 ## Utiliser
 

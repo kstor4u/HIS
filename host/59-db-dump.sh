@@ -30,6 +30,8 @@ db_dump_targets() {
     [[ "$ENABLE_MAIL" == "true" ]] && t+=(mail-config)
     [[ "$ENABLE_DNS" == "true" ]] && t+=(dns-config)
     [[ "${ENABLE_MONITOR:-false}" == "true" ]] && t+=(monitor)
+    local _w; webapps_load
+    for _w in "${WEBAPP_LIST[@]}"; do webapp_ct_ok "$_w" && t+=("webapp-${_w}"); done
 
     printf '%s' "${t[*]:-}"
 }
@@ -118,6 +120,15 @@ dump_one() {
         mongo)
             f="$dir/mongo-${TS}.archive.gz"
             pct exec "$NODE_ID" -- bash -c 'cd /opt/node && set -a && . ./.env && set +a && docker exec mongo mongodump --username "$MONGO_ADMIN_USER" --password "$MONGO_ADMIN_PASSWORD" --authenticationDatabase admin --archive --gzip' > "$f" || return 1
+            ;;
+
+        webapp-*)
+            # Appli web (CT dédié, ct/62-webapps.sh) : identifiant du CT dans WEBAPP_IDS (« nom:id ... »).
+            local wn="${t#webapp-}" wid="" p
+            for p in ${WEBAPP_IDS:-}; do [[ "${p%%:*}" == "$wn" ]] && wid="${p#*:}"; done
+            [[ -n "$wid" ]] || { echo "appli web inconnue : ${wn}" >&2; return 1; }
+            f="$dir/${t}-${TS}.archive.gz"
+            pct exec "$wid" -- bash -c 'cd /opt/webapp && set -a && . ./.env && set +a && docker exec mongo mongodump --username "$MONGO_ADMIN_USER" --password "$MONGO_ADMIN_PASSWORD" --authenticationDatabase admin --archive --gzip' > "$f" || return 1
             ;;
 
         mail-config)
@@ -284,6 +295,9 @@ Restauration d'un dump (exemples, à adapter ; les dumps sont dans ${APPS_DIR}/b
 
   MongoDB (CT ${NODE_ID}) :
     docker exec -i mongo sh -c 'mongorestore -u "\$MONGO_INITDB_ROOT_USERNAME" -p "\$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive --gzip --drop' < mongo-AAAA.archive.gz
+
+  Applis web (un CT par appli, dumps dans webapp-<nom>/) :
+    ./install.sh --run webapp_mongo_restore <nom> webapp-<nom>-AAAA.archive.gz   (dump de sécurité automatique avant)
 
   Configurations (*arr, monitor, mail-config, dns-config) : arrêter le compose, extraire l'archive .tgz
   dans le dossier d'origine (/opt/apps/arr, /opt/monitor, /opt/mail, /opt/AdGuardHome), redémarrer.

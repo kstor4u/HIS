@@ -11,6 +11,9 @@
 #   ./install.sh --run diagnose_webmin              # lecture seule
 #   ./install.sh --run repair_webmin
 #   ./install.sh --run check_letsencrypt            # lecture seule
+#   ./install.sh --run subdomains_status            # sous-domaines du fichier de réponses : DNS + noms réels du certificat (lecture seule)
+#   ./install.sh --run repair_swag_subdomains       # applique les sous-domaines du fichier de réponses (SWAG, certificat, DNS)
+#   ./install.sh --run homeassistant_proxy_trust    # autorise SWAG dans Home Assistant (si HOMEASSISTANT_SUBDOMAIN est rempli)
 #   ./install.sh --run repair_nextcloud_proxy       # Nextcloud derrière SWAG
 #   ./install.sh --run repair_swag_add_media        # media.<domaine> -> Jellyfin + certificat
 #   ./install.sh --run repair_swag_add_photo_alias  # photo.<domaine> = alias de photos.<domaine> (Immich)
@@ -650,11 +653,27 @@ repair_swag_subdomains() {
     csv="$(subdomain_hosts_csv)"
     info "SWAG : sous-domaines du certificat : ${csv}"
 
+    # Un nom dont le DNS est faux fait échouer le certificat de TOUS les sites : on prévient avant de relancer SWAG.
+    if declare -F webapp_dns_check > /dev/null; then
+        webapp_dns_check "$DOMAIN" $(subdomain_all_fqdns) || warn "DNS à corriger (ci-dessus) : SWAG redemandera quand même le certificat, qui échouera tant que ces noms sont faux."
+    fi
+
     compose="$(pct exec "$SWAG_ID" -- cat /opt/swag/docker-compose.yml 2>/dev/null || true)"
     [[ -n "$compose" ]] || die "docker-compose.yml de SWAG introuvable dans le CT ${SWAG_ID}."
 
     new_compose="$(sed -E "s#^([[:space:]]*- SUBDOMAINS=).*#\\1${csv}#" <<< "$compose")"
     grep -q "SUBDOMAINS=${csv}\$" <<< "$new_compose" || die "Ligne SUBDOMAINS introuvable dans le compose de SWAG."
+
+    # Domaines à part des applis web (section « webapps ») : EXTRA_DOMAINS (ligne ajoutée si absente).
+    local extra
+    extra="$(webapps_extra_domains_csv)"
+    info "SWAG : domaines supplémentaires du certificat : ${extra:-(aucun)}"
+    if grep -qE '^[[:space:]]*- EXTRA_DOMAINS=' <<< "$new_compose"; then
+        new_compose="$(sed -E "s#^([[:space:]]*- EXTRA_DOMAINS=).*#\\1${extra}#" <<< "$new_compose")"
+    else
+        new_compose="$(sed -E "s#^([[:space:]]*)- SUBDOMAINS=(.*)\$#&\\n\\1- EXTRA_DOMAINS=${extra}#" <<< "$new_compose")"
+    fi
+    grep -q "EXTRA_DOMAINS=${extra}\$" <<< "$new_compose" || die "Ligne EXTRA_DOMAINS impossible à écrire dans le compose de SWAG."
 
     if [[ "$new_compose" != "$compose" ]]; then
         pct exec "$SWAG_ID" -- cp -a /opt/swag/docker-compose.yml "/opt/swag/docker-compose.yml.bak.$(date +%s)"
@@ -662,9 +681,9 @@ repair_swag_subdomains() {
         printf '%s\n' "$new_compose" > "$tmp"
         pct push "$SWAG_ID" "$tmp" /opt/swag/docker-compose.yml
         rm -f "$tmp"
-        info "SWAG : SUBDOMAINS mis à jour (ancienne version sauvegardée en .bak)."
+        info "SWAG : SUBDOMAINS / EXTRA_DOMAINS mis à jour (ancienne version sauvegardée en .bak)."
     else
-        info "SWAG : SUBDOMAINS déjà à jour."
+        info "SWAG : SUBDOMAINS / EXTRA_DOMAINS déjà à jour."
     fi
 
     script="$(mktemp)"
@@ -688,6 +707,8 @@ repair_swag_subdomains() {
         done
         info "Nextcloud : domaines de confiance mis à jour ($(sd_fqdns NEXTCLOUD_SUBDOMAIN))."
     fi
+
+    homeassistant_proxy_trust || true
 
     info "SWAG : mise à jour de la zone DNS et d'AdGuard..."
     dns_zone_generate || true

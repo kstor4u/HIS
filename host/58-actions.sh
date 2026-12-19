@@ -32,6 +32,10 @@ guest_map_list() {
     [[ "$ENABLE_DNS" == "true" ]]       && printf 'dns:ct:%s\n' "$DNS_ID"
     [[ "${ENABLE_MONITOR:-false}" == "true" ]] && printf 'monitor:ct:%s\n' "$MONITOR_ID"
     [[ "$ENABLE_XMRIG" == "true" ]]     && printf 'xmrig:ct:%s\n' "$XMRIG_ID"
+    [[ "${ENABLE_AUTH:-false}" == "true" ]] && printf 'auth:ct:%s\n' "$AUTH_ID"
+    [[ "${ENABLE_MAPS:-false}" == "true" ]] && printf 'maps:vm:%s\n' "$MAPS_ID"
+    local _w; webapps_load
+    for _w in "${WEBAPP_LIST[@]}"; do webapp_ct_ok "$_w" && printf 'web-%s:ct:%s\n' "$_w" "${WA_ID[$_w]}"; done
     return 0
 }
 

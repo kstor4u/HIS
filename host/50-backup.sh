@@ -30,7 +30,11 @@ backup_vmid_list() {
     [[ "$ENABLE_MAIL" == "true" ]]      && pct status "$MAIL_ID" >/dev/null 2>&1 && ids+=("$MAIL_ID")
     [[ "$ENABLE_DNS" == "true" ]]       && pct status "$DNS_ID" >/dev/null 2>&1 && ids+=("$DNS_ID")
     [[ "$ENABLE_MONITOR" == "true" ]]   && pct status "$MONITOR_ID" >/dev/null 2>&1 && ids+=("$MONITOR_ID")
+    [[ "${ENABLE_AUTH:-false}" == "true" ]] && pct status "$AUTH_ID" >/dev/null 2>&1 && ids+=("$AUTH_ID")
+    [[ "${ENABLE_MAPS:-false}" == "true" && "${MAPS_BACKUP:-false}" == "true" ]] && qm status "$MAPS_ID" >/dev/null 2>&1 && ids+=("$MAPS_ID")
     [[ "$ENABLE_AI" == "true" && "${AI_BACKUP:-false}" == "true" ]] && pct status "$AI_ID" >/dev/null 2>&1 && ids+=("$AI_ID")
+    local _w; webapps_load
+    for _w in "${WEBAPP_LIST[@]}"; do webapp_ct_ok "$_w" && ids+=("${WA_ID[$_w]}"); done
 
     local IFS=,
     printf '%s' "${ids[*]:-}"

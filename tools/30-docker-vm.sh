@@ -73,6 +73,42 @@ docker_disk_grow() {
     vm_run "$DOCKER_ID" 120 'growpart /dev/sda 1; resize2fs /dev/sda1; df -h / | tail -n 1'
 }
 
+# Sort les données Docker d'une VM EXISTANTE vers un 2e disque (DOCKER_DATA_STORAGE / DOCKER_DATA_DISK / DOCKER_DATA_SCOPE) :
+# crée et attache le disque (à chaud), arrête Docker, copie, monte en bind, redémarre, puis supprime les anciens dossiers
+# si Docker repart. Les stacks redémarrent seules (restart: unless-stopped). Idempotent.
+#   ./install.sh --run docker_data_disk_migrate
+docker_data_disk_migrate() {
+
+    [[ -n "${DOCKER_DATA_STORAGE:-}" ]] || die "DOCKER_DATA_STORAGE est vide : renseignez-le (ex. DATA) dans le fichier de réponses."
+    check_docker_data_storage
+    qm status "$DOCKER_ID" > /dev/null 2>&1 || die "VM ${DOCKER_ID} introuvable."
+    qm status "$DOCKER_ID" | grep -q "status: running" || die "VM ${DOCKER_ID} arrêtée : démarrez-la (qm start ${DOCKER_ID}) puis relancez."
+
+    if qm config "$DOCKER_ID" | grep -q '^scsi1:'; then
+        info "VM ${DOCKER_ID} : scsi1 déjà présent, réutilisé."
+    else
+        info "VM ${DOCKER_ID} : création du disque de ${DOCKER_DATA_DISK} sur ${DOCKER_DATA_STORAGE}..."
+        qm set "$DOCKER_ID" --scsi1 "${DOCKER_DATA_STORAGE}:${DOCKER_DATA_DISK%G},serial=DOCKERDATA,discard=on,iothread=1" \
+            || die "Création de scsi1 impossible (storage plein ?)."
+    fi
+
+    vm_write_file "$DOCKER_ID" /usr/local/sbin/docker-data-disk.sh 0755 "$(docker_data_disk_script)"
+
+    info "VM ${DOCKER_ID} : copie des données Docker (Docker arrêté, quelques minutes)..."
+    vm_run "$DOCKER_ID" 3600 "bash /usr/local/sbin/docker-data-disk.sh ${DOCKER_DATA_SCOPE} 2>&1 | tail -n 20"
+
+    sleep 5
+    vm_run "$DOCKER_ID" 120 'for d in /var/lib/containerd /var/lib/docker /var/lib/docker/overlay2; do findmnt -n -o TARGET,SOURCE "$d" || true; done; docker ps --format "{{.Names}} {{.Status}}" | head -n 30; df -h / /srv/docker-data | cat'
+
+    if vm_run "$DOCKER_ID" 60 'docker info > /dev/null 2>&1 && echo DOCKER_OK' | grep -q DOCKER_OK; then
+        info "Docker repart : suppression des anciens dossiers (libère le disque système)..."
+        vm_run "$DOCKER_ID" 1800 'rm -rf /var/lib/containerd.avant-migration /var/lib/docker.avant-migration /var/lib/docker/overlay2.avant-migration /var/lib/docker/image.avant-migration /var/lib/docker/buildkit.avant-migration; fstrim -a 2>&1 | tail -n 3; df -h / | tail -n 1'
+        info "Pour récupérer l'espace côté Proxmox : le thin pool se libère via discard (fstrim fait ci-dessus)."
+    else
+        warn "Docker ne répond pas : anciens dossiers conservés (*.avant-migration) pour retour arrière."
+    fi
+}
+
 # Déplace les disques des VM/CT du script vers un autre stockage (défaut : GUEST_STORAGE), pour libérer un petit disque
 # système. Sans argument « apply » : affiche seulement ce qui serait déplacé.
 #   ./install.sh --run guests_move_storage            (simulation)

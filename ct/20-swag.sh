@@ -150,6 +150,97 @@ server {
 CONF
 }
 
+# Conf nginx générique : sous-domaine(s) d'une variable -> http://IP:PORT (WebSocket via proxy.conf de SWAG).
+swag_proxy_conf() {   # $1 = variable de sous-domaine, $2 = IP, $3 = port, $4 = taille max du corps
+    cat <<CONF
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+
+    server_name $(sd_fqdns "$1");
+
+    include /config/nginx/ssl.conf;
+
+    client_max_body_size ${4:-50M};
+
+    location / {
+        include /config/nginx/proxy.conf;
+        include /config/nginx/resolver.conf;
+        proxy_pass http://$2:$3;
+        proxy_buffering off;
+    }
+}
+CONF
+}
+
+# Confs des services LAN par défaut (Home Assistant, Uptime Kuma, Open WebUI) : écrites seulement si leur
+# sous-domaine est rempli ET le service actif ; sinon la conf (nom de fichier stable) est SUPPRIMÉE, pour qu'un
+# nom retiré du fichier de réponses cesse d'être servi.
+swag_lan_services_conf_blocks() {
+
+    local out="" spec var file active ip port size
+
+    for spec in \
+        "HOMEASSISTANT_SUBDOMAIN|homeassistant|$([[ "${ENABLE_DOCKER:-false}" == "true" && "${ENABLE_HOMEASSISTANT:-false}" == "true" ]] && echo 1)|${DOCKER_IP%%/*}|${HOMEASSISTANT_HTTP_PORT}|50M" \
+        "KUMA_SUBDOMAIN|kuma|$([[ "${ENABLE_MONITOR:-false}" == "true" && "${MONITOR_KUMA:-false}" == "true" ]] && echo 1)|${MONITOR_IP%%/*}|${KUMA_PORT}|10M" \
+        "AI_SUBDOMAIN|ai|$([[ "${ENABLE_AI:-false}" == "true" ]] && echo 1)|${AI_IP%%/*}|${AI_WEB_PORT}|100M"; do
+        IFS='|' read -r var file active ip port size <<< "$spec"
+        if [[ -n "$active" && -n "${SUBDOMAIN_ALL[$var]:-}" ]]; then
+            out+="cat > /opt/swag/config/nginx/site-confs/${file}.conf <<'CONF_EOF'
+$(swag_proxy_conf "$var" "$ip" "$port" "$size")
+CONF_EOF
+"
+        else
+            out+="rm -f /opt/swag/config/nginx/site-confs/${file}.conf
+"
+        fi
+    done
+
+    printf '%s' "$out"
+}
+
+# Home Assistant derrière un reverse proxy : sans « trusted_proxies » il répond « 400 Bad Request ». Ajoute la section
+# http: à configuration.yaml (SWAG seulement) puis redémarre Home Assistant. Idempotent ; ne modifie jamais une section
+# http: déjà présente (il l'affiche pour que tu la complètes). Appelée après SWAG et par repair_swag_subdomains.
+homeassistant_proxy_trust() {
+
+    [[ "${ENABLE_DOCKER:-false}" == "true" && "${ENABLE_HOMEASSISTANT:-false}" == "true" && -n "${HOMEASSISTANT_SUBDOMAIN:-}" ]] || return 0
+    qm status "$DOCKER_ID" > /dev/null 2>&1 || { warn "Home Assistant : VM Docker ${DOCKER_ID} absente, autorisation du proxy ignorée."; return 0; }
+
+    local swag_ip="${SWAG_IP%%/*}" script b64 out
+
+    script="f=/config/configuration.yaml
+[ -f \"\$f\" ] || { echo ABSENT; exit 0; }
+grep -q 'homelab-swag-trusted' \"\$f\" && { echo DEJA; exit 0; }
+grep -qE '^http:' \"\$f\" && { echo CONFLIT; exit 0; }
+cp -a \"\$f\" \"\$f.bak.\$(date +%s)\"
+printf '\n# homelab-swag-trusted : reverse proxy SWAG (ajouté par install.sh)\nhttp:\n  use_x_forwarded_for: true\n  trusted_proxies:\n    - ${swag_ip}\n' >> \"\$f\"
+echo OK"
+    b64="$(printf '%s\n' "$script" | base64 -w0)"
+
+    out="$(vm_run "$DOCKER_ID" 120 "echo '${b64}' | base64 -d | docker exec -i homeassistant sh -s" | tr -d '\r' | tail -n 1)"
+
+    case "$out" in
+        OK)
+            info "Home Assistant : SWAG (${swag_ip}) ajouté aux proxys de confiance (configuration.yaml, sauvegarde .bak). Redémarrage..."
+            vm_run "$DOCKER_ID" 120 "docker restart homeassistant" > /dev/null || warn "Redémarrage de Home Assistant à faire : docker restart homeassistant (dans la VM ${DOCKER_ID})."
+            ;;
+        DEJA)
+            info "Home Assistant : proxy SWAG déjà autorisé."
+            ;;
+        CONFLIT)
+            warn "Home Assistant : configuration.yaml contient déjà une section « http: » (non modifiée). Ajoute-y : use_x_forwarded_for: true et, sous trusted_proxies, ${swag_ip} ; puis docker restart homeassistant."
+            ;;
+        ABSENT)
+            warn "Home Assistant : configuration.yaml pas encore créé (ouvre une fois http://${LAN_IP}:${HOMEASSISTANT_HTTP_PORT}), puis relance : ./install.sh --run homeassistant_proxy_trust"
+            ;;
+        *)
+            warn "Home Assistant : autorisation du proxy non confirmée (réponse : ${out:-aucune}). Relance : ./install.sh --run homeassistant_proxy_trust"
+            ;;
+    esac
+    return 0
+}
+
 # Texte shell qui écrit TOUTES les confs de SWAG selon les services actifs et les sous-domaines choisis.
 # Utilisé à l'installation et par repair_swag_subdomains. Les fichiers cloud/sync/photos/media gardent
 # leur nom (continuité des installations existantes) ; node, ntfy, collabora et onlyoffice portent leur nom principal.
@@ -206,6 +297,11 @@ CONF_EOF
 "
     fi
 
+    out+="$(swag_lan_services_conf_blocks)"
+    out+="$(swag_webapps_conf_blocks)"
+    out+="$(swag_auth_conf_blocks)"
+    out+="$(swag_maps_conf_blocks)"
+
     printf '%s' "$out"
 }
 
@@ -244,7 +340,7 @@ verify_swag_certificate() {
         docker exec swag tail -n 60 /config/log/letsencrypt/letsencrypt.log 2>/dev/null | grep -iE 'detail|problem|too many|caa|retry after' | tail -n 8
     " || true
 
-    warn "À vérifier : enregistrements A (${DOMAIN}, $(subdomain_hosts_csv | sed 's/,/, /g')), redirection TCP 80 ET 443 de la box vers ${LAN_IP}."
+    warn "À vérifier : enregistrements A (${DOMAIN}, $(subdomain_hosts_csv | sed 's/,/, /g')$( [[ -n "$(webapps_extra_domains_csv)" ]] && printf ', %s' "$(webapps_extra_domains_csv | sed 's/,/, /g')")), redirection TCP 80 ET 443 de la box vers ${LAN_IP}."
     warn "Après correction : pct exec ${SWAG_ID} -- docker restart swag  (puis ./install.sh --run verify_swag_certificate)."
     warn "Rappel : Let's Encrypt limite à 5 échecs/heure et 5 certificats identiques/semaine (réinstallations répétées)."
 
@@ -287,8 +383,9 @@ create_swag_ct() {
     SCRIPT="$(mktemp)"
 
     # Sous-domaines du certificat et confs nginx : voir core/35-subdomains.sh
-    local SWAG_SUBDOMAINS SWAG_CONF_BLOCKS
+    local SWAG_SUBDOMAINS SWAG_CONF_BLOCKS SWAG_EXTRA_DOMAINS
     SWAG_SUBDOMAINS="$(subdomain_hosts_csv)"
+    SWAG_EXTRA_DOMAINS="$(webapps_extra_domains_csv)"
     SWAG_CONF_BLOCKS="$(swag_conf_blocks)"
 
     cat > "$SCRIPT" <<EOF
@@ -346,6 +443,7 @@ services:
       - TZ=Europe/Paris
       - URL=${DOMAIN}
       - SUBDOMAINS=${SWAG_SUBDOMAINS}
+      - EXTRA_DOMAINS=${SWAG_EXTRA_DOMAINS}
       - VALIDATION=http
       - EMAIL=${LE_EMAIL}
       - STAGING=false

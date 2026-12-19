@@ -31,6 +31,7 @@ vm/10-common.sh
 vm/20-files.sh
 vm/30-docker.sh
 vm/40-arr.sh
+vm/50-maps.sh
 ct/10-common.sh
 ct/20-swag.sh
 ct/25-portal.sh
@@ -39,6 +40,8 @@ ct/30-xmrig-host.sh
 ct/40-xmrig.sh
 ct/50-wireguard.sh
 ct/60-node.sh
+ct/62-webapps.sh
+ct/63-authelia.sh
 ct/65-ai.sh
 ct/70-mail.sh
 ct/80-dns.sh

@@ -40,6 +40,9 @@ docker_update_projects() {
     [[ "$ENABLE_NODE" == "true" ]] && printf 'ct:%s:/opt/node:manual\n' "$NODE_ID"
     [[ "$ENABLE_MAIL" == "true" ]] && printf 'ct:%s:/opt/mail:manual\n' "$MAIL_ID"
     [[ "${ENABLE_MONITOR:-false}" == "true" ]] && printf 'ct:%s:/opt/monitor:safe\n' "$MONITOR_ID"
+    [[ "${ENABLE_AUTH:-false}" == "true" ]] && printf 'ct:%s:/opt/authelia:manual\n' "$AUTH_ID"
+    local _w; webapps_load
+    for _w in "${WEBAPP_LIST[@]}"; do webapp_ct_ok "$_w" && printf 'ct:%s:/opt/webapp:manual\n' "${WA_ID[$_w]}"; done
 
     return 0
 }

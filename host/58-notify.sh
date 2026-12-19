@@ -34,6 +34,10 @@ health_url_list() {
     [[ "$ENABLE_SWAG" == "true" ]] && printf 'SWAG (HTTPS)|https://%s/\n' "${SWAG_IP%%/*}"
     [[ "$ENABLE_NODE" == "true" ]] && printf 'Node|http://%s:%s/\n' "${NODE_IP%%/*}" "$NODE_HTTP_PORT"
     [[ "$ENABLE_DNS" == "true" ]] && printf 'DNS (AdGuard Home)|http://%s/\n' "${DNS_IP%%/*}"
+    [[ "${ENABLE_AUTH:-false}" == "true" ]] && printf 'Authelia|http://%s:9091/api/health\n' "${AUTH_IP%%/*}"
+    [[ "${ENABLE_MAPS:-false}" == "true" ]] && printf 'Cartes (Headway)|http://%s:8080/\n' "${MAPS_IP%%/*}"
+    local _w; webapps_load
+    for _w in "${WEBAPP_LIST[@]}"; do webapp_ct_ok "$_w" && printf 'Web %s|http://%s:3000/\n' "$_w" "${WA_IP[$_w]%/*}"; done
 
     if [[ "${ENABLE_MONITOR:-false}" == "true" ]]; then
         [[ "$MONITOR_KUMA" == "true" ]] && printf 'Uptime Kuma|http://%s:%s/\n' "${MONITOR_IP%%/*}" "$KUMA_PORT"
@@ -61,6 +65,10 @@ health_guest_list() {
     [[ "$ENABLE_DNS" == "true" ]]       && printf 'ct:%s\n' "$DNS_ID"
     [[ "${ENABLE_MONITOR:-false}" == "true" ]] && printf 'ct:%s\n' "$MONITOR_ID"
     [[ "$ENABLE_XMRIG" == "true" ]]     && printf 'ct:%s\n' "$XMRIG_ID"
+    [[ "${ENABLE_AUTH:-false}" == "true" ]] && printf 'ct:%s\n' "$AUTH_ID"
+    [[ "${ENABLE_MAPS:-false}" == "true" ]] && printf 'vm:%s\n' "$MAPS_ID"
+    local _w; webapps_load
+    for _w in "${WEBAPP_LIST[@]}"; do webapp_ct_ok "$_w" && printf 'ct:%s\n' "${WA_ID[$_w]}"; done
 
     return 0
 }
@@ -93,6 +101,7 @@ write_homelab_runtime_conf() {
         printf 'NTFY_URL=%q\nNTFY_TOPIC=%q\nNTFY_TOKEN=%q\n' "$(notify_ntfy_url)" "$NOTIFY_NTFY_TOPIC" "${NOTIFY_NTFY_TOKEN:-}"
         printf 'KUMA_PUSH_URL=%q\n' "${NOTIFY_KUMA_PUSH_URL:-}"
         printf 'DB_DUMP_KEEP=%q\nDB_DUMP_TARGETS=%q\n' "$DB_DUMP_KEEP" "$(db_dump_targets)"
+        printf 'WEBAPP_IDS=%q\n' "$(webapps_ids_list)"
         printf 'HEALTH_PUBLIC_IP=%q\n' "${HEALTH_PUBLIC_IP:-true}"
         printf 'HEALTH_DISK_PCT=%q\nHEALTH_BACKUP_MAX_H=%q\nHEALTH_DISK_STEP=%q\n' "$HEALTH_DISK_PCT" "$HEALTH_BACKUP_MAX_H" "${HEALTH_DISK_STEP:-10}"
         printf 'TELEGRAM_BOT_TOKEN=%q\nTELEGRAM_CHAT_ID=%q\nTELEGRAM_ALERTS=%q\nXMRIG_ID_RT=%q\n' \

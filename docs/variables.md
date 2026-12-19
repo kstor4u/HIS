@@ -1,4 +1,4 @@
-# Variables du fichier de réponses (installateur v2.61.0)
+# Variables du fichier de réponses (installateur v2.65.1)
 
 Fichier généré par `./install.sh --init-answers` / `--update-answers` : ne pas l'éditer, il est régénéré.
 Une variable en particulier : `./install.sh --describe NOM` (ou le début d'un nom, ex. `NEXTCLOUD_`).
@@ -53,6 +53,31 @@ Commandes : `./install.sh --sites-status` (état), `./install.sh --site-add doma
 et crée les dossiers). Sauvegardes (restic, export USB, source de tirage, fichiers témoins) : tous les sites sont couverts.
 Phase actuelle : dossiers, groupes et sauvegardes ; les services par domaine (SWAG, DNS, applications, mail) viennent ensuite.
 
+## Applis web : un CT Node + MongoDB par site (section `webapps`)
+
+Section facultative, à la racine du JSON. Chaque appli a SON CT (Docker : `node` + `mongo`), sa base, et est publiée par SWAG
+sous ses noms : domaine à part (`monsite.fr`, `www.monsite.fr` -> `EXTRA_DOMAINS`) ou sous-domaine de `DOMAIN`
+(`blog.ipassed.fr` -> `SUBDOMAINS`). Un seul certificat pour tous : chaque nom doit pointer vers la box (enregistrement A).
+
+```json
+"webapps": {
+  "monsite": { "domaines": ["monsite.fr", "www.monsite.fr"], "id": 120 },
+  "blog":    { "domaines": ["blog.ipassed.fr"], "memoire": 1024 }
+}
+```
+
+| Clé | Effet |
+|---|---|
+| `domaines` | noms publiés (certificat + nginx) |
+| `id`, `ip` | CT et adresse ; défaut : premier identifiant libre depuis `WEBAPP_ID_BASE` (figé à la création), IP = réseau privé + id |
+| `memoire`, `coeurs`, `disque` | ressources (défauts `WEBAPP_MEMORY`, `WEBAPP_CORES`, `WEBAPP_DISK`) |
+| `base` | base MongoDB de l'appli (défaut : le nom, « - » -> « _ ») |
+
+Dans le CT : `/opt/webapp/app` (`server.js` + `package.json`, écoute sur `PORT`=3000 ; `MONGO_URL` fournie), base dans
+`/opt/webapp/mongo-data`. Commandes : `--webapps-status`, `--webapp-add <nom> <domaine[,domaine2]> [mémoire] [--force]`,
+`--webapp-deploy <nom> <dossier>`, `--webapp-remove <nom> [purge]`, `--run webapp_logs|webapp_restart|webapp_mongo_backup <nom>`,
+`--run webapp_mongo_restore <nom> <archive.gz> [ancienne_base]`. Dumps quotidiens : `APPS_DIR/backups/db/webapp-<nom>`.
+
 ## obligatoire : OBLIGATOIRE
 
 - **DOMAIN** (texte, à renseigner) : Ton nom de domaine, servi par SWAG (enregistrements DNS A vers ton IP publique). Peut être un sous-domaine (ex. machin.ipassed.fr : cloud.machin.ipassed.fr, mail.machin.ipassed.fr...) ; voir DNS_ZONE_*. À CHANGER : tous les sous-domaines en dépendent. Défaut du script : ipassed.fr.
@@ -79,6 +104,27 @@ Phase actuelle : dossiers, groupes et sauvegardes ; les services par domaine (SW
 - **ENABLE_DNS** (texte, à renseigner) : CT 109 : AdGuard Home, DNS filtrant (voir §6). Mêmes états. Défaut : skip.
 - **ENABLE_MONITOR** (texte, à renseigner) : CT 110 : Uptime Kuma + ntfy + Homepage (voir §6). Mêmes états. Défaut : skip.
 - **ENABLE_AI** (texte, à renseigner) : CT 111 : IA locale (Ollama + Open WebUI + OCR des PDF, sur le GPU NVIDIA de l'hôte). Mêmes états. Activation intelligente : RAM vérifiée, XMRig et machine-learning d'Immich bridés, modèles choisis selon la VRAM. Demande une carte NVIDIA (sinon CPU, très lent) et ≥ 8 Go de RAM libres. Défaut : skip.
+- **ENABLE_AUTH** (texte, à renseigner) : CT 112 : Authelia, connexion unique (SSO) devant SWAG ; protège les cartes. Mêmes états. Défaut : skip.
+- **ENABLE_MAPS** (texte, à renseigner) : VM 113 : Headway, cartes OpenStreetMap (recherche, itinéraires) sur https://maps.<domaine>. Construction de plusieurs heures. Mêmes états. Défaut : skip.
+
+## sous_domaines : SOUS-DOMAINES DES SERVICES (tous ici : DNS + nginx + certificat Let's Encrypt)
+
+- **NEXTCLOUD_SUBDOMAIN** (texte) : Sous-domaine(s) de Nextcloud : https://<nom>.<domaine>. UN OU PLUSIEURS noms séparés par des espaces (ex. "cloud nuage") : le premier est le nom principal, tous ont leur DNS, figurent dans le certificat Let's Encrypt et sont servis par SWAG. Un nom ne peut servir qu'à un seul service. Appliquer à une installation existante : ./install.sh --run repair_swag_subdomains. Défaut : cloud.
+- **SYNCIN_SUBDOMAIN** (texte) : Sous-domaine(s) de Sync-in (même règle que NEXTCLOUD_SUBDOMAIN : un ou plusieurs noms). Défaut : sync.
+- **IMMICH_SUBDOMAIN** (texte) : Sous-domaine(s) d'Immich (photos). Un ou plusieurs noms ; le premier est le principal. Défaut : "photos photo".
+- **JELLYFIN_SUBDOMAIN** (texte) : Sous-domaine(s) de Jellyfin (actif si ENABLE_JELLYFIN). Un ou plusieurs noms, ex. "media movies". Défaut : media.
+- **PORTAL_SUBDOMAIN** (texte) : Sous-domaine(s) du portail. Un ou plusieurs noms. Avec le DNS interne (AdGuard), le même nom marche en local et depuis Internet. Défaut : home.
+- **COLLABORA_SUBDOMAIN** (texte) : Sous-domaine(s) de Collabora : https://<nom>.<domaine>. Un ou plusieurs noms séparés par des espaces. Défaut : office.
+- **ONLYOFFICE_SUBDOMAIN** (texte) : Sous-domaine(s) d'OnlyOffice (un ou plusieurs noms). Défaut : onlyoffice.
+- **NODE_SUBDOMAIN** (texte) : NODE : <nom>.<domaine> via SWAG (HTTPS) ; un ou plusieurs noms. Vide = pas de proxy SWAG. Défaut : web.
+- **NTFY_SUBDOMAIN** (texte) : MONITOR : ntfy.<domaine> via SWAG pour les alertes hors du LAN ; un ou plusieurs noms. Vide = LAN/VPN seulement. Défaut : `ntfy`.
+- **HOMEPAGE_SUBDOMAIN** (texte) : MONITOR : déconseillé, Homepage n'a pas d'authentification. Un ou plusieurs noms.
+- **AUTH_SUBDOMAIN** (texte) : AUTH : portail de connexion <nom>.<domaine>. Défaut : auth.
+- **MAPS_SUBDOMAIN** (texte) : MAPS : <nom>.<domaine> via SWAG. Défaut : maps.
+- **MAIL_SUBDOMAIN** (texte) : MAIL : nom du serveur <nom>.<domaine> (MX, certificat, DNS inverse) ; plusieurs noms possibles (le premier sert de MX). Défaut : mail.
+- **HOMEASSISTANT_SUBDOMAIN** (texte) : Sous-domaine(s) de Home Assistant. VIDE (défaut) = non exposé sur Internet (accès LAN/VPN : http://<IP>:8123). Rempli (ex. "ha") = https://<nom>.<domaine> via SWAG, DNS et certificat Let's Encrypt ; le script autorise SWAG dans la section http de configuration.yaml (trusted_proxies) et redémarre Home Assistant. Home Assistant a sa propre connexion : active l'authentification à deux facteurs. Défaut : vide.
+- **KUMA_SUBDOMAIN** (texte) : Sous-domaine(s) d'Uptime Kuma (actif si ENABLE_MONITOR et MONITOR_KUMA). VIDE (défaut) = non exposé. Rempli = https://<nom>.<domaine> via SWAG (WebSocket compris), DNS et certificat. Kuma a sa propre connexion. Défaut : vide.
+- **AI_SUBDOMAIN** (texte) : Sous-domaine(s) d'Open WebUI (IA locale, actif si ENABLE_AI). VIDE (défaut) = non exposé. Rempli = https://<nom>.<domaine> via SWAG, DNS et certificat. Open WebUI a sa propre connexion : désactive l'inscription ouverte avant de l'exposer. Défaut : vide.
 
 ## docker_apps : APPLICATIONS DE LA VM DOCKER
 
@@ -117,8 +163,6 @@ Phase actuelle : dossiers, groupes et sauvegardes ; les services par domaine (SW
 - **SYNCIN_SECRET_3** (texte) : Idem (secret 3).
 - **SYNCIN_SECRET_4** (texte) : Idem (secret 4).
 - **IMMICH_DB_PASSWORD** (texte) : Mot de passe de la base Immich. Vide = généré.
-- **COLLABORA_SUBDOMAIN** (texte) : Sous-domaine(s) de Collabora : https://<nom>.<domaine>. Un ou plusieurs noms séparés par des espaces. Défaut : office.
-- **ONLYOFFICE_SUBDOMAIN** (texte) : Sous-domaine(s) d'OnlyOffice (un ou plusieurs noms). Défaut : onlyoffice.
 - **COLLABORA_DICTIONARIES** (texte) : Dictionnaires du correcteur orthographique (codes de langue séparés par des espaces). Défaut : `fr_FR en_GB`.
 - **ONLYOFFICE_JWT_SECRET** (texte) : Secret JWT d'OnlyOffice. Vide = généré.
 
@@ -176,14 +220,31 @@ Phase actuelle : dossiers, groupes et sauvegardes ; les services par domaine (SW
 
 ## services_optionnels : SERVICES OPTIONNELS (CT)
 
-- **NODE_SUBDOMAIN** (texte) : NODE : <nom>.<domaine> via SWAG (HTTPS) ; un ou plusieurs noms. Vide = pas de proxy SWAG. Défaut : web.
 - **NODE_HTTP_PORT** (nombre) : NODE : port de l'application, aussi redirigé depuis l'IP LAN de l'hôte. Défaut : 3000.
 - **MONGO_IMAGE** (texte) : NODE : image MongoDB ; « mongo:4.4 » si le CPU n'a pas AVX. Défaut : `mongo:8`.
 - **MONGO_ADMIN_USER** (texte) : NODE : administrateur MongoDB. Défaut : admin.
 - **MONGO_ADMIN_PASSWORD** (texte) : NODE : vide = généré et affiché.
 - **MONGO_DB** (texte) : NODE : base de l'application d'exemple. Défaut : app.
 - **NODE_MONGO_EXPOSE** (true/false) : NODE : true = MongoDB joignable sur le réseau privé (10.10.10.107:27017). Défaut : false.
-- **MAIL_SUBDOMAIN** (texte) : MAIL : nom du serveur <nom>.<domaine> (MX, certificat, DNS inverse) ; plusieurs noms possibles (le premier sert de MX). Défaut : mail.
+- **WEBAPP_MEMORY** (nombre) : APPLIS WEB (section webapps) : mémoire par défaut d'un CT, en Mo (Node + MongoDB). Défaut : 1536.
+- **WEBAPP_CORES** (nombre) : APPLIS WEB : cœurs par défaut d'un CT. Défaut : 2.
+- **WEBAPP_DISK** (texte) : APPLIS WEB : disque par défaut d'un CT. Défaut : 16G.
+- **WEBAPP_DNS_CHECK** (true/false) : APPLIS WEB : --webapp-add refuse un nom dont l'enregistrement A ne pointe pas vers l'IP publique (un nom en échec bloque le certificat commun). Défaut : true.
+- **AUTH_USER** (texte) : AUTH : premier compte Authelia. Vide = ADMIN_USER.
+- **AUTH_EMAIL** (texte) : AUTH : e-mail du premier compte. Vide = LE_EMAIL.
+- **AUTH_PASSWORD** (texte) : AUTH : vide = généré, gardé dans le fichier des secrets et affiché. Changer ensuite : ./install.sh --run auth_user_reset.
+- **AUTH_POLICY** (texte) : AUTH : one_factor (mot de passe) | two_factor (mot de passe + code TOTP ; codes d'inscription : ./install.sh --run auth_notifications). Défaut : one_factor.
+- **AUTH_SESSION_INACTIVITY** (texte) : AUTH : déconnexion après cette inactivité. Défaut : 1d.
+- **AUTH_SESSION_EXPIRATION** (texte) : AUTH : durée maximale d'une session. Défaut : 7d.
+- **MAPS_AREA** (texte) : MAPS : nom de la zone (lettres, chiffres, - _). Défaut : France.
+- **MAPS_PBF_URL** (texte) : MAPS : extrait OSM (.osm.pbf, Geofabrik). Europe : https://download.geofabrik.de/europe-latest.osm.pbf (33 Go, gros SSD et RAM). Changer de zone : ./install.sh --run maps_rebuild. Défaut : `https://download.geofabrik.de/europe/france-latest.osm.pbf`.
+- **MAPS_COUNTRIES** (texte) : MAPS : codes pays ISO de la zone, séparés par des virgules. Défaut : FR.
+- **MAPS_BBOX** (texte) : MAPS : rectangle « ouest sud est nord » (vue initiale). Défaut : France métropolitaine.
+- **MAPS_AUTH** (texte) : MAPS : protection : auto (Authelia si ENABLE_AUTH, sinon basic) | authelia | basic (mot de passe nginx) | none. Défaut : auto.
+- **MAPS_BASIC_USER** (texte) : MAPS : compte du mode basic. Vide = ADMIN_USER.
+- **MAPS_BASIC_PASSWORD** (texte) : MAPS : mot de passe du mode basic ; vide = généré, gardé dans le fichier des secrets.
+- **MAPS_RATE** (nombre) : MAPS : requêtes par seconde et par adresse IP (rafale 10 x). Défaut : 30.
+- **MAPS_BACKUP** (true/false) : MAPS : inclure la VM dans les sauvegardes vzdump (lourd, reconstructible). Défaut : false.
 - **MAIL_ACCOUNTS** (texte) : MAIL : comptes créés (nom@<domaine>), « nom » ou « nom:mdp » séparés par des espaces. Sans mot de passe = généré. Vide = aucun. Défaut : `contact`.
 - **MAIL_RELAY_HOST** (texte) : MAIL : relais SMTP pour l'envoi, ex. « [smtp-relay.brevo.com]:587 » si le port 25 sortant est bloqué ou si ça finit en spam. Vide = envoi direct.
 - **MAIL_RELAY_USER** (texte) : MAIL : identifiant du relais.
@@ -203,8 +264,6 @@ Phase actuelle : dossiers, groupes et sauvegardes ; les services par domaine (SW
 - **MONITOR_KUMA** (true/false) : MONITOR : Uptime Kuma (disponibilité ; moniteurs à créer à la main). Défaut : true.
 - **MONITOR_NTFY** (true/false) : MONITOR : ntfy, serveur de notifications. Défaut : true.
 - **MONITOR_HOMEPAGE** (true/false) : MONITOR : Homepage, page d'accueil des services (réseau local). Défaut : true.
-- **NTFY_SUBDOMAIN** (texte) : MONITOR : ntfy.<domaine> via SWAG pour les alertes hors du LAN ; un ou plusieurs noms. Vide = LAN/VPN seulement. Défaut : `ntfy`.
-- **HOMEPAGE_SUBDOMAIN** (texte) : MONITOR : déconseillé, Homepage n'a pas d'authentification. Un ou plusieurs noms.
 - **NTFY_ADMIN_USER** (texte) : MONITOR : administrateur ntfy. Défaut : admin.
 - **NTFY_ADMIN_PASSWORD** (texte) : MONITOR : vide = généré et affiché.
 - **ENABLE_CROWDSEC** (true/false, à renseigner) : CrowdSec devant SWAG (anti brute-force et scans). Valeurs : true | false. Défaut : false.
@@ -306,6 +365,9 @@ Phase actuelle : dossiers, groupes et sauvegardes ; les services par domaine (SW
 - **DOCKER_GATEWAY** (texte) : VM DOCKER (8192 avec OnlyOffice) : passerelle (l'hôte sur le réseau privé). Défaut : 10.10.10.1.
 - **DOCKER_CORES** (nombre) : VM DOCKER (8192 avec OnlyOffice) : cœurs. Défaut : 2.
 - **DOCKER_MEMORY** (nombre) : VM DOCKER (8192 avec OnlyOffice) : mémoire en Mo. Défaut : 4096.
+- **DOCKER_DATA_STORAGE** (texte) : VM DOCKER : storage Proxmox d'un 2e disque virtuel qui reçoit les images Docker (ex. DATA) pour épargner le disque système. Vide = désactivé. VM existante : ./install.sh --run docker_data_disk_migrate. Défaut : vide.
+- **DOCKER_DATA_DISK** (texte) : VM DOCKER : taille du 2e disque (DOCKER_DATA_STORAGE), provisionné au fur et à mesure sur un storage « dir ». Défaut : 100G.
+- **DOCKER_DATA_SCOPE** (texte) : VM DOCKER, contenu placé sur le 2e disque : images (images, couches, cache de build ; les volumes des bases de données restent sur le disque rapide) | all (tout /var/lib/docker, volumes compris : plus lent si disque dur). Défaut : images.
 - **DOCKER_DISK** (texte) : VM DOCKER : taille du disque (images Docker + bases + miniatures : 32G se remplit, Immich/Postgres tombent alors en erreur 500). Agrandir ensuite : ./install.sh --run docker_disk_grow 32G. Défaut : 64G.
 - **SWAG_ID** (nombre) : CT SWAG : identifiant Proxmox. Défaut : 101.
 - **SWAG_HOSTNAME** (texte) : CT SWAG : nom d'hôte. Défaut : swag.
@@ -328,6 +390,25 @@ Phase actuelle : dossiers, groupes et sauvegardes ; les services par domaine (SW
 - **NODE_CORES** (nombre) : CT NODE : cœurs. Défaut : 2.
 - **NODE_MEMORY** (nombre) : CT NODE : mémoire en Mo. Défaut : 2048.
 - **NODE_DISK** (texte) : CT NODE : taille du disque. Défaut : 16G.
+- **WEBAPP_ID_BASE** (nombre) : APPLIS WEB : premier identifiant de CT essayé (IP = réseau privé + identifiant, ≤ 254). Défaut : 120.
+- **AUTH_ID** (nombre) : CT AUTH : identifiant Proxmox. Défaut : 112.
+- **AUTH_HOSTNAME** (texte) : CT AUTH : nom d'hôte. Défaut : auth.
+- **AUTH_IP** (texte) : CT AUTH : adresse IPv4 en CIDR. Défaut : 10.10.10.112/24.
+- **AUTH_GATEWAY** (texte) : CT AUTH : passerelle. Défaut : 10.10.10.1.
+- **AUTH_CORES** (nombre) : CT AUTH : cœurs. Défaut : 1.
+- **AUTH_MEMORY** (nombre) : CT AUTH : mémoire en Mo. Défaut : 512.
+- **AUTH_DISK** (texte) : CT AUTH : disque. Défaut : 4G.
+- **AUTH_IMAGE** (texte) : CT AUTH : image Docker d'Authelia. Défaut : authelia/authelia:4.39.
+- **MAPS_ID** (nombre) : VM MAPS : identifiant Proxmox. Défaut : 113.
+- **MAPS_HOSTNAME** (texte) : VM MAPS : nom. Défaut : maps.
+- **MAPS_IP** (texte) : VM MAPS : adresse IPv4 en CIDR. Défaut : 10.10.10.113/24.
+- **MAPS_GATEWAY** (texte) : VM MAPS : passerelle. Défaut : 10.10.10.1.
+- **MAPS_CORES** (nombre) : VM MAPS : cœurs. Défaut : 4.
+- **MAPS_MEMORY** (nombre) : VM MAPS : mémoire en Mo (8192 minimum conseillé). Défaut : 12288.
+- **MAPS_DISK** (texte) : VM MAPS : disque. Défaut : 160G (Europe : 400G).
+- **MAPS_STORAGE** (texte) : VM MAPS : storage du disque ; vide = GUEST_STORAGE. SSD fortement conseillé.
+- **MAPS_REPO** (texte) : VM MAPS : dépôt Headway. Défaut : dépôt officiel.
+- **MAPS_REF** (texte) : VM MAPS : branche ou étiquette du dépôt. Défaut : main.
 - **MAIL_ID** (nombre) : CT MAIL : identifiant Proxmox. Défaut : 108.
 - **MAIL_HOSTNAME** (texte) : CT MAIL : nom d'hôte. Défaut : mail.
 - **MAIL_IP** (texte) : CT MAIL : adresse IPv4 en CIDR. Défaut : 10.10.10.108/24.
@@ -373,12 +454,7 @@ Phase actuelle : dossiers, groupes et sauvegardes ; les services par domaine (SW
 - **DOCKER_APPS_UID** (nombre) : UID des conteneurs d'applications. Défaut : 1000.
 - **DOCKER_APPS_GID** (nombre) : GID des conteneurs d'applications. Défaut : SHARED_GID.
 - **SWAG_CERT_BACKUP** (texte) : Sauvegarde des certificats Let's Encrypt (évite la limite de 5 certificats identiques par semaine). Défaut : `/var/lib/homelab/swag-letsencrypt.tgz`.
-- **NEXTCLOUD_SUBDOMAIN** (texte) : Sous-domaine(s) de Nextcloud : https://<nom>.<domaine>. UN OU PLUSIEURS noms séparés par des espaces (ex. "cloud nuage") : le premier est le nom principal, tous ont leur DNS, figurent dans le certificat Let's Encrypt et sont servis par SWAG. Un nom ne peut servir qu'à un seul service. Appliquer à une installation existante : ./install.sh --run repair_swag_subdomains. Défaut : cloud.
-- **SYNCIN_SUBDOMAIN** (texte) : Sous-domaine(s) de Sync-in (même règle que NEXTCLOUD_SUBDOMAIN : un ou plusieurs noms). Défaut : sync.
-- **IMMICH_SUBDOMAIN** (texte) : Sous-domaine(s) d'Immich (photos). Un ou plusieurs noms ; le premier est le principal. Défaut : "photos photo".
-- **JELLYFIN_SUBDOMAIN** (texte) : Sous-domaine(s) de Jellyfin (actif si ENABLE_JELLYFIN). Un ou plusieurs noms, ex. "media movies". Défaut : media.
 - **ENABLE_PORTAL** (true/false) : Portail : page d'accueil unique (https://<PORTAL_SUBDOMAIN>.<domaine>) avec un lien vers chaque service installé. Demande SWAG et un enregistrement DNS A. Valeurs : true | false. Défaut : true.
-- **PORTAL_SUBDOMAIN** (texte) : Sous-domaine(s) du portail. Un ou plusieurs noms. Avec le DNS interne (AdGuard), le même nom marche en local et depuis Internet. Défaut : home.
 - **PORTAL_TITLE** (texte) : Titre affiché en haut du portail. Défaut : Mon serveur.
 - **PORTAL_AUTH** (texte) : Mot de passe du portail : public = demandé seulement depuis Internet (libre en réseau local/VPN) | all = partout | none = jamais. Défaut : public.
 - **PORTAL_USER** (texte) : Utilisateur du mot de passe du portail. Défaut : admin.

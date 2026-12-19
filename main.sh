@@ -12,6 +12,7 @@ main() {
     answers_check_new_vars
     validate_subdomains
     validate_sites
+    validate_webapps
     configure_hostname
     configure_lan_ip_interactive
 
@@ -73,9 +74,17 @@ main() {
         if svc_run_only ENABLE_DOCKER; then reconfigure_docker; else create_docker_vm; fi
     fi
 
+    if [[ "$ENABLE_MAPS" == "true" ]]; then
+        check_maps_config
+        generate_maps_secrets
+    fi
+    [[ "$ENABLE_AUTH" == "true" ]] && generate_auth_secrets
+    secrets_persist
+
     if [[ "$ENABLE_SWAG" == "true" ]]; then
         if svc_run_only ENABLE_SWAG; then reconfigure_swag; else create_swag_ct; fi
         portal_apply
+        homeassistant_proxy_trust
         answers_save_run
     fi
 
@@ -87,6 +96,17 @@ main() {
         if svc_run_only ENABLE_NODE; then reconfigure_node; else create_node_ct; fi
         secrets_persist
     fi
+
+    if [[ "$ENABLE_AUTH" == "true" ]]; then
+        if svc_run_only ENABLE_AUTH; then reconfigure_auth; else create_auth_ct; fi
+        secrets_persist
+    fi
+
+    if [[ "$ENABLE_MAPS" == "true" ]]; then
+        if svc_run_only ENABLE_MAPS; then reconfigure_maps; else create_maps_vm; fi
+    fi
+
+    create_webapps     # applis web (section « webapps ») : un CT par appli ; rien si la section est vide
 
     if [[ "$ENABLE_MAIL" == "true" ]]; then
         if svc_run_only ENABLE_MAIL; then reconfigure_mail; else create_mail_ct; fi
@@ -160,6 +180,7 @@ main() {
 # Raccourcis : ./install.sh --ssh_external_expand 7  ==  ./install.sh --run ssh_external_expand 7
 case "${1:-}" in
     --sites_status | --sites-status | --site_add | --site-add | \
+    --webapps_status | --webapps-status | --webapp_add | --webapp-add | --webapp_deploy | --webapp-deploy | --webapp_remove | --webapp-remove | \
     --ssh_external_on | --ssh_external_off | --ssh_external_expand | --ssh_external_status | --ssh_external_diag | --ssh_key_sync | \
     --ssh-external-on | --ssh-external-off | --ssh-external-expand | --ssh-external-status | --ssh-external-diag | --ssh-key-sync)
         _fn="${1#--}"; _fn="${_fn//-/_}"; shift

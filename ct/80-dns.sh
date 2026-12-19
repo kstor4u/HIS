@@ -107,6 +107,11 @@ dns_local_names() {
         [[ -n "$n" ]] && names+=("${n}.${DOMAIN}")
     done < <(subdomain_hosts cert | awk '!s[$0]++')
 
+    # Domaines à part des applis web : servis par SWAG eux aussi
+    while IFS= read -r n; do
+        [[ -n "$n" ]] && names+=("$n")
+    done < <(webapps_extra_domains | awk '!s[$0]++')
+
     for n in ${DNS_REWRITE_EXTRA:-}; do
         names+=("$n")
     done

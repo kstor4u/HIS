@@ -21,6 +21,8 @@ configure_variables() {
     echo "  DNS    = ${ENABLE_DNS}"
     echo "  MONITOR= ${ENABLE_MONITOR}"
     echo "  AI     = ${ENABLE_AI}"
+    echo "  AUTH   = ${ENABLE_AUTH}"
+    echo "  MAPS   = ${ENABLE_MAPS}"
     echo "  ARR    = ${ENABLE_ARR}"
     echo "  CROWDSEC = ${ENABLE_CROWDSEC}"
     echo "  HA     = ${ENABLE_HOMEASSISTANT}"

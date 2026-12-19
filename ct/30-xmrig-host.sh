@@ -36,8 +36,35 @@ EOF
 
     CURRENT_HUGEPAGES="$(sysctl -n vm.nr_hugepages)"
 
+    # Le noyau ne réserve que ce qu'il trouve en mémoire LIBRE ET CONTIGUË
+    # (2 Mo par page) : sur un hôte déjà en service, la mémoire est souvent
+    # fragmentée. On libère le cache, on compacte la mémoire, puis on
+    # redemande, quelques fois, avant d'abandonner.
+    if [[ "$CURRENT_HUGEPAGES" -lt "$HUGEPAGES_COUNT" ]]; then
+
+        warn "HugePages : ${CURRENT_HUGEPAGES}/${HUGEPAGES_COUNT} obtenues (mémoire fragmentée ou insuffisante) : compactage de la mémoire puis nouvel essai..."
+
+        local TRY
+
+        for TRY in 1 2 3 4 5; do
+
+            sync
+            echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+            echo 1 > /proc/sys/vm/compact_memory 2>/dev/null || true
+            sysctl -q -w "vm.nr_hugepages=${HUGEPAGES_COUNT}" >/dev/null 2>&1 || true
+
+            CURRENT_HUGEPAGES="$(sysctl -n vm.nr_hugepages)"
+
+            info "HugePages : essai ${TRY}/5 : ${CURRENT_HUGEPAGES}/${HUGEPAGES_COUNT}."
+
+            [[ "$CURRENT_HUGEPAGES" -ge "$HUGEPAGES_COUNT" ]] && break
+
+            sleep 3
+        done
+    fi
+
     [[ "$CURRENT_HUGEPAGES" -ge "$HUGEPAGES_COUNT" ]] \
-        || die "Nombre de HugePages insuffisant."
+        || die "Nombre de HugePages insuffisant : ${CURRENT_HUGEPAGES} obtenues sur ${HUGEPAGES_COUNT} demandées, même après compactage de la mémoire (voir « grep -i huge /proc/meminfo » et « free -m »). Baisse HUGEPAGES_COUNT (au plus ${CURRENT_HUGEPAGES}), libère de la mémoire (VM/CT arrêtés), ou réserve les pages au démarrage de l'hôte (hugepages=${HUGEPAGES_COUNT} dans GRUB_CMDLINE_LINUX_DEFAULT puis update-grub et redémarrage)."
 }
 
 ###############################################################################

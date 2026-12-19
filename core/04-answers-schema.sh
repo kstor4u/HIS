@@ -14,6 +14,7 @@ answers_schema_text() {
     cat <<'EOF_SCHEMA'
 G^obligatoire^OBLIGATOIRE
 G^services^SERVICES PRINCIPAUX
+G^sous_domaines^SOUS-DOMAINES DES SERVICES (tous ici : DNS + nginx + certificat Let's Encrypt)
 G^docker_apps^APPLICATIONS DE LA VM DOCKER
 G^reseau^RÉSEAU
 G^dns_zone^ZONE DNS À PUBLIER (fichier généré, jamais appliqué)
@@ -45,6 +46,24 @@ V^services^ENABLE_MAIL^str^1^skip^skip^CT 108 : serveur mail autonome (voir §6)
 V^services^ENABLE_DNS^str^1^skip^skip^CT 109 : AdGuard Home, DNS filtrant (voir §6). Mêmes états. Défaut : skip.
 V^services^ENABLE_MONITOR^str^1^skip^skip^CT 110 : Uptime Kuma + ntfy + Homepage (voir §6). Mêmes états. Défaut : skip.
 V^services^ENABLE_AI^str^1^skip^skip^CT 111 : IA locale (Ollama + Open WebUI + OCR des PDF, sur le GPU NVIDIA de l'hôte). Mêmes états. Activation intelligente : RAM vérifiée, XMRig et machine-learning d'Immich bridés, modèles choisis selon la VRAM. Demande une carte NVIDIA (sinon CPU, très lent) et ≥ 8 Go de RAM libres. Défaut : skip.
+V^services^ENABLE_AUTH^str^1^skip^skip^CT 112 : Authelia, connexion unique (SSO) devant SWAG ; protège les cartes. Mêmes états. Défaut : skip.
+V^services^ENABLE_MAPS^str^1^skip^skip^VM 113 : Headway, cartes OpenStreetMap (recherche, itinéraires) sur https://maps.<domaine>. Construction de plusieurs heures. Mêmes états. Défaut : skip.
+V^sous_domaines^NEXTCLOUD_SUBDOMAIN^str^0^^cloud^Sous-domaine(s) de Nextcloud : https://<nom>.<domaine>. UN OU PLUSIEURS noms séparés par des espaces (ex. "cloud nuage") : le premier est le nom principal, tous ont leur DNS, figurent dans le certificat Let's Encrypt et sont servis par SWAG. Un nom ne peut servir qu'à un seul service. Appliquer à une installation existante : ./install.sh --run repair_swag_subdomains. Défaut : cloud.
+V^sous_domaines^SYNCIN_SUBDOMAIN^str^0^^sync^Sous-domaine(s) de Sync-in (même règle que NEXTCLOUD_SUBDOMAIN : un ou plusieurs noms). Défaut : sync.
+V^sous_domaines^IMMICH_SUBDOMAIN^str^0^^photos photo^Sous-domaine(s) d'Immich (photos). Un ou plusieurs noms ; le premier est le principal. Défaut : "photos photo".
+V^sous_domaines^JELLYFIN_SUBDOMAIN^str^0^^media^Sous-domaine(s) de Jellyfin (actif si ENABLE_JELLYFIN). Un ou plusieurs noms, ex. "media movies". Défaut : media.
+V^sous_domaines^PORTAL_SUBDOMAIN^str^0^^home^Sous-domaine(s) du portail. Un ou plusieurs noms. Avec le DNS interne (AdGuard), le même nom marche en local et depuis Internet. Défaut : home.
+V^sous_domaines^COLLABORA_SUBDOMAIN^str^0^^office^Sous-domaine(s) de Collabora : https://<nom>.<domaine>. Un ou plusieurs noms séparés par des espaces. Défaut : office.
+V^sous_domaines^ONLYOFFICE_SUBDOMAIN^str^0^^onlyoffice^Sous-domaine(s) d'OnlyOffice (un ou plusieurs noms). Défaut : onlyoffice.
+V^sous_domaines^NODE_SUBDOMAIN^str^0^^web^NODE : <nom>.<domaine> via SWAG (HTTPS) ; un ou plusieurs noms. Vide = pas de proxy SWAG. Défaut : web.
+V^sous_domaines^NTFY_SUBDOMAIN^str^0^^ntfy^MONITOR : ntfy.<domaine> via SWAG pour les alertes hors du LAN ; un ou plusieurs noms. Vide = LAN/VPN seulement.
+V^sous_domaines^HOMEPAGE_SUBDOMAIN^str^0^^^MONITOR : déconseillé, Homepage n'a pas d'authentification. Un ou plusieurs noms.
+V^sous_domaines^AUTH_SUBDOMAIN^str^0^^auth^AUTH : portail de connexion <nom>.<domaine>. Défaut : auth.
+V^sous_domaines^MAPS_SUBDOMAIN^str^0^^maps^MAPS : <nom>.<domaine> via SWAG. Défaut : maps.
+V^sous_domaines^MAIL_SUBDOMAIN^str^0^^mail^MAIL : nom du serveur <nom>.<domaine> (MX, certificat, DNS inverse) ; plusieurs noms possibles (le premier sert de MX). Défaut : mail.
+V^sous_domaines^HOMEASSISTANT_SUBDOMAIN^str^0^^^Sous-domaine(s) de Home Assistant. VIDE (défaut) = non exposé sur Internet (accès LAN/VPN : http://<IP>:8123). Rempli (ex. "ha") = https://<nom>.<domaine> via SWAG, DNS et certificat Let's Encrypt ; le script autorise SWAG dans la section http de configuration.yaml (trusted_proxies) et redémarre Home Assistant. Home Assistant a sa propre connexion : active l'authentification à deux facteurs. Défaut : vide.
+V^sous_domaines^KUMA_SUBDOMAIN^str^0^^^Sous-domaine(s) d'Uptime Kuma (actif si ENABLE_MONITOR et MONITOR_KUMA). VIDE (défaut) = non exposé. Rempli = https://<nom>.<domaine> via SWAG (WebSocket compris), DNS et certificat. Kuma a sa propre connexion. Défaut : vide.
+V^sous_domaines^AI_SUBDOMAIN^str^0^^^Sous-domaine(s) d'Open WebUI (IA locale, actif si ENABLE_AI). VIDE (défaut) = non exposé. Rempli = https://<nom>.<domaine> via SWAG, DNS et certificat. Open WebUI a sa propre connexion : désactive l'inscription ouverte avant de l'exposer. Défaut : vide.
 V^docker_apps^ENABLE_NEXTCLOUD^bool^0^^true^Nextcloud. Valeurs : true | false. Défaut : true.
 V^docker_apps^ENABLE_SYNCIN^bool^0^^true^Sync-in. Valeurs : true | false. Défaut : true.
 V^docker_apps^SYNCIN_ONLYOFFICE^bool^0^^false^Édition de documents dans Sync-in avec le serveur OnlyOffice (exige ENABLE_ONLYOFFICE=true). Installation existante : ./install.sh --run syncin_editors_apply. Défaut : false.
@@ -80,8 +99,6 @@ V^docker_apps^SYNCIN_SECRET_2^str^0^^^Idem (secret 2).
 V^docker_apps^SYNCIN_SECRET_3^str^0^^^Idem (secret 3).
 V^docker_apps^SYNCIN_SECRET_4^str^0^^^Idem (secret 4).
 V^docker_apps^IMMICH_DB_PASSWORD^str^0^^^Mot de passe de la base Immich. Vide = généré.
-V^docker_apps^COLLABORA_SUBDOMAIN^str^0^^office^Sous-domaine(s) de Collabora : https://<nom>.<domaine>. Un ou plusieurs noms séparés par des espaces. Défaut : office.
-V^docker_apps^ONLYOFFICE_SUBDOMAIN^str^0^^onlyoffice^Sous-domaine(s) d'OnlyOffice (un ou plusieurs noms). Défaut : onlyoffice.
 V^docker_apps^COLLABORA_DICTIONARIES^str^0^^fr_FR en_GB^Dictionnaires du correcteur orthographique (codes de langue séparés par des espaces).
 V^docker_apps^ONLYOFFICE_JWT_SECRET^str^0^^^Secret JWT d'OnlyOffice. Vide = généré.
 V^reseau^HOST_NAME^str^0^^^Nom d'hôte voulu pour ce serveur Proxmox. Vide = inchangé. Appliqué en tout premier, puis le script s'ARRÊTE : redémarre et relance. Refusé s'il existe déjà des VM/CT ou un cluster.
@@ -124,14 +141,31 @@ V^wireguard^WG_UNPRIVILEGED^int^0^^1^1 = CT non privilégié ; 0 = privilégié 
 V^wireguard^WG_LAN_ROUTES^str^0^^^Destinations du profil lan (CIDR séparés par des virgules). Vide = réseau privé des VM + IP LAN de l'hôte en /32.
 V^wireguard^WG_BACKUP_DESTS^str^0^^^Destinations du profil backup (IP séparées par des virgules). Vide = VM FILES, plus l'hôte (PRIVATE_GW) si ENABLE_BACKUP_PULL=true.
 V^wireguard^WG_BACKUP_PORTS^str^0^^22,445^Ports TCP autorisés pour le profil backup. Défaut : 22,445.
-V^services_optionnels^NODE_SUBDOMAIN^str^0^^web^NODE : <nom>.<domaine> via SWAG (HTTPS) ; un ou plusieurs noms. Vide = pas de proxy SWAG. Défaut : web.
 V^services_optionnels^NODE_HTTP_PORT^int^0^^3000^NODE : port de l'application, aussi redirigé depuis l'IP LAN de l'hôte. Défaut : 3000.
 V^services_optionnels^MONGO_IMAGE^str^0^^mongo:8^NODE : image MongoDB ; « mongo:4.4 » si le CPU n'a pas AVX.
 V^services_optionnels^MONGO_ADMIN_USER^str^0^^admin^NODE : administrateur MongoDB. Défaut : admin.
 V^services_optionnels^MONGO_ADMIN_PASSWORD^str^0^^^NODE : vide = généré et affiché.
 V^services_optionnels^MONGO_DB^str^0^^app^NODE : base de l'application d'exemple. Défaut : app.
 V^services_optionnels^NODE_MONGO_EXPOSE^bool^0^^false^NODE : true = MongoDB joignable sur le réseau privé (10.10.10.107:27017). Défaut : false.
-V^services_optionnels^MAIL_SUBDOMAIN^str^0^^mail^MAIL : nom du serveur <nom>.<domaine> (MX, certificat, DNS inverse) ; plusieurs noms possibles (le premier sert de MX). Défaut : mail.
+V^services_optionnels^WEBAPP_MEMORY^int^0^^1536^APPLIS WEB (section webapps) : mémoire par défaut d'un CT, en Mo (Node + MongoDB). Défaut : 1536.
+V^services_optionnels^WEBAPP_CORES^int^0^^2^APPLIS WEB : cœurs par défaut d'un CT. Défaut : 2.
+V^services_optionnels^WEBAPP_DISK^str^0^^16G^APPLIS WEB : disque par défaut d'un CT. Défaut : 16G.
+V^services_optionnels^WEBAPP_DNS_CHECK^bool^0^^true^APPLIS WEB : --webapp-add refuse un nom dont l'enregistrement A ne pointe pas vers l'IP publique (un nom en échec bloque le certificat commun). Défaut : true.
+V^services_optionnels^AUTH_USER^str^0^^^AUTH : premier compte Authelia. Vide = ADMIN_USER.
+V^services_optionnels^AUTH_EMAIL^str^0^^^AUTH : e-mail du premier compte. Vide = LE_EMAIL.
+V^services_optionnels^AUTH_PASSWORD^str^0^^^AUTH : vide = généré, gardé dans le fichier des secrets et affiché. Changer ensuite : ./install.sh --run auth_user_reset.
+V^services_optionnels^AUTH_POLICY^str^0^^one_factor^AUTH : one_factor (mot de passe) | two_factor (mot de passe + code TOTP ; codes d'inscription : ./install.sh --run auth_notifications). Défaut : one_factor.
+V^services_optionnels^AUTH_SESSION_INACTIVITY^str^0^^1d^AUTH : déconnexion après cette inactivité. Défaut : 1d.
+V^services_optionnels^AUTH_SESSION_EXPIRATION^str^0^^7d^AUTH : durée maximale d'une session. Défaut : 7d.
+V^services_optionnels^MAPS_AREA^str^0^^France^MAPS : nom de la zone (lettres, chiffres, - _). Défaut : France.
+V^services_optionnels^MAPS_PBF_URL^str^0^^https://download.geofabrik.de/europe/france-latest.osm.pbf^MAPS : extrait OSM (.osm.pbf, Geofabrik). Europe : https://download.geofabrik.de/europe-latest.osm.pbf (33 Go, gros SSD et RAM). Changer de zone : ./install.sh --run maps_rebuild.
+V^services_optionnels^MAPS_COUNTRIES^str^0^^FR^MAPS : codes pays ISO de la zone, séparés par des virgules. Défaut : FR.
+V^services_optionnels^MAPS_BBOX^str^0^^-5.2 41.3 9.6 51.1^MAPS : rectangle « ouest sud est nord » (vue initiale). Défaut : France métropolitaine.
+V^services_optionnels^MAPS_AUTH^str^0^^auto^MAPS : protection : auto (Authelia si ENABLE_AUTH, sinon basic) | authelia | basic (mot de passe nginx) | none. Défaut : auto.
+V^services_optionnels^MAPS_BASIC_USER^str^0^^^MAPS : compte du mode basic. Vide = ADMIN_USER.
+V^services_optionnels^MAPS_BASIC_PASSWORD^str^0^^^MAPS : mot de passe du mode basic ; vide = généré, gardé dans le fichier des secrets.
+V^services_optionnels^MAPS_RATE^int^0^^30^MAPS : requêtes par seconde et par adresse IP (rafale 10 x). Défaut : 30.
+V^services_optionnels^MAPS_BACKUP^bool^0^^false^MAPS : inclure la VM dans les sauvegardes vzdump (lourd, reconstructible). Défaut : false.
 V^services_optionnels^MAIL_ACCOUNTS^str^0^^contact^MAIL : comptes créés (nom@<domaine>), « nom » ou « nom:mdp » séparés par des espaces. Sans mot de passe = généré. Vide = aucun.
 V^services_optionnels^MAIL_RELAY_HOST^str^0^^^MAIL : relais SMTP pour l'envoi, ex. « [smtp-relay.brevo.com]:587 » si le port 25 sortant est bloqué ou si ça finit en spam. Vide = envoi direct.
 V^services_optionnels^MAIL_RELAY_USER^str^0^^^MAIL : identifiant du relais.
@@ -151,8 +185,6 @@ V^services_optionnels^DNS_FOR_WG^bool^0^^true^DNS : les pairs VPN (profils lan e
 V^services_optionnels^MONITOR_KUMA^bool^0^^true^MONITOR : Uptime Kuma (disponibilité ; moniteurs à créer à la main). Défaut : true.
 V^services_optionnels^MONITOR_NTFY^bool^0^^true^MONITOR : ntfy, serveur de notifications. Défaut : true.
 V^services_optionnels^MONITOR_HOMEPAGE^bool^0^^true^MONITOR : Homepage, page d'accueil des services (réseau local). Défaut : true.
-V^services_optionnels^NTFY_SUBDOMAIN^str^0^^ntfy^MONITOR : ntfy.<domaine> via SWAG pour les alertes hors du LAN ; un ou plusieurs noms. Vide = LAN/VPN seulement.
-V^services_optionnels^HOMEPAGE_SUBDOMAIN^str^0^^^MONITOR : déconseillé, Homepage n'a pas d'authentification. Un ou plusieurs noms.
 V^services_optionnels^NTFY_ADMIN_USER^str^0^^admin^MONITOR : administrateur ntfy. Défaut : admin.
 V^services_optionnels^NTFY_ADMIN_PASSWORD^str^0^^^MONITOR : vide = généré et affiché.
 V^services_optionnels^ENABLE_CROWDSEC^bool^1^false^false^CrowdSec devant SWAG (anti brute-force et scans). Valeurs : true | false. Défaut : false.
@@ -242,6 +274,9 @@ V^avance^DOCKER_IP^str^0^^10.10.10.103/24^VM DOCKER (8192 avec OnlyOffice) : adr
 V^avance^DOCKER_GATEWAY^str^0^^10.10.10.1^VM DOCKER (8192 avec OnlyOffice) : passerelle (l'hôte sur le réseau privé). Défaut : 10.10.10.1.
 V^avance^DOCKER_CORES^int^0^^2^VM DOCKER (8192 avec OnlyOffice) : cœurs. Défaut : 2.
 V^avance^DOCKER_MEMORY^int^0^^8192^VM DOCKER (8192 avec OnlyOffice) : mémoire en Mo. Défaut : 4096.
+V^avance^DOCKER_DATA_STORAGE^str^0^^^VM DOCKER : storage Proxmox d'un 2e disque virtuel qui reçoit les images Docker (ex. DATA) pour épargner le disque système. Vide = désactivé. VM existante : ./install.sh --run docker_data_disk_migrate. Défaut : vide.
+V^avance^DOCKER_DATA_DISK^str^0^^100G^VM DOCKER : taille du 2e disque (DOCKER_DATA_STORAGE), provisionné au fur et à mesure sur un storage « dir ». Défaut : 100G.
+V^avance^DOCKER_DATA_SCOPE^str^0^^images^VM DOCKER, contenu placé sur le 2e disque : images (images, couches, cache de build ; les volumes des bases de données restent sur le disque rapide) | all (tout /var/lib/docker, volumes compris : plus lent si disque dur). Défaut : images.
 V^avance^DOCKER_DISK^str^0^^64G^VM DOCKER : taille du disque (images Docker + bases + miniatures : 32G se remplit, Immich/Postgres tombent alors en erreur 500). Agrandir ensuite : ./install.sh --run docker_disk_grow 32G. Défaut : 64G.
 V^avance^SWAG_ID^int^0^^101^CT SWAG : identifiant Proxmox. Défaut : 101.
 V^avance^SWAG_HOSTNAME^str^0^^swag^CT SWAG : nom d'hôte. Défaut : swag.
@@ -264,6 +299,25 @@ V^avance^NODE_GATEWAY^str^0^^10.10.10.1^CT NODE : passerelle (l'hôte sur le ré
 V^avance^NODE_CORES^int^0^^2^CT NODE : cœurs. Défaut : 2.
 V^avance^NODE_MEMORY^int^0^^2048^CT NODE : mémoire en Mo. Défaut : 2048.
 V^avance^NODE_DISK^str^0^^16G^CT NODE : taille du disque. Défaut : 16G.
+V^avance^WEBAPP_ID_BASE^int^0^^120^APPLIS WEB : premier identifiant de CT essayé (IP = réseau privé + identifiant, ≤ 254). Défaut : 120.
+V^avance^AUTH_ID^int^0^^112^CT AUTH : identifiant Proxmox. Défaut : 112.
+V^avance^AUTH_HOSTNAME^str^0^^auth^CT AUTH : nom d'hôte. Défaut : auth.
+V^avance^AUTH_IP^str^0^^10.10.10.112/24^CT AUTH : adresse IPv4 en CIDR. Défaut : 10.10.10.112/24.
+V^avance^AUTH_GATEWAY^str^0^^10.10.10.1^CT AUTH : passerelle. Défaut : 10.10.10.1.
+V^avance^AUTH_CORES^int^0^^1^CT AUTH : cœurs. Défaut : 1.
+V^avance^AUTH_MEMORY^int^0^^512^CT AUTH : mémoire en Mo. Défaut : 512.
+V^avance^AUTH_DISK^str^0^^4G^CT AUTH : disque. Défaut : 4G.
+V^avance^AUTH_IMAGE^str^0^^authelia/authelia:4.39^CT AUTH : image Docker d'Authelia. Défaut : authelia/authelia:4.39.
+V^avance^MAPS_ID^int^0^^113^VM MAPS : identifiant Proxmox. Défaut : 113.
+V^avance^MAPS_HOSTNAME^str^0^^maps^VM MAPS : nom. Défaut : maps.
+V^avance^MAPS_IP^str^0^^10.10.10.113/24^VM MAPS : adresse IPv4 en CIDR. Défaut : 10.10.10.113/24.
+V^avance^MAPS_GATEWAY^str^0^^10.10.10.1^VM MAPS : passerelle. Défaut : 10.10.10.1.
+V^avance^MAPS_CORES^int^0^^4^VM MAPS : cœurs. Défaut : 4.
+V^avance^MAPS_MEMORY^int^0^^12288^VM MAPS : mémoire en Mo (8192 minimum conseillé). Défaut : 12288.
+V^avance^MAPS_DISK^str^0^^160G^VM MAPS : disque. Défaut : 160G (Europe : 400G).
+V^avance^MAPS_STORAGE^str^0^^^VM MAPS : storage du disque ; vide = GUEST_STORAGE. SSD fortement conseillé.
+V^avance^MAPS_REPO^str^0^^https://github.com/headwaymaps/headway^VM MAPS : dépôt Headway. Défaut : dépôt officiel.
+V^avance^MAPS_REF^str^0^^main^VM MAPS : branche ou étiquette du dépôt. Défaut : main.
 V^avance^MAIL_ID^int^0^^108^CT MAIL : identifiant Proxmox. Défaut : 108.
 V^avance^MAIL_HOSTNAME^str^0^^mail^CT MAIL : nom d'hôte. Défaut : mail.
 V^avance^MAIL_IP^str^0^^10.10.10.108/24^CT MAIL : adresse IPv4 en CIDR. Défaut : 10.10.10.108/24.
@@ -309,12 +363,7 @@ V^avance^DOCKER_APPS_MOUNT^str^0^^/srv/apps^Montage d'APPS_DIR dans la VM DOCKER
 V^avance^DOCKER_APPS_UID^int^0^^1000^UID des conteneurs d'applications. Défaut : 1000.
 V^avance^DOCKER_APPS_GID^int^0^^2000^GID des conteneurs d'applications. Défaut : SHARED_GID.
 V^avance^SWAG_CERT_BACKUP^str^0^^/var/lib/homelab/swag-letsencrypt.tgz^Sauvegarde des certificats Let's Encrypt (évite la limite de 5 certificats identiques par semaine).
-V^avance^NEXTCLOUD_SUBDOMAIN^str^0^^cloud^Sous-domaine(s) de Nextcloud : https://<nom>.<domaine>. UN OU PLUSIEURS noms séparés par des espaces (ex. "cloud nuage") : le premier est le nom principal, tous ont leur DNS, figurent dans le certificat Let's Encrypt et sont servis par SWAG. Un nom ne peut servir qu'à un seul service. Appliquer à une installation existante : ./install.sh --run repair_swag_subdomains. Défaut : cloud.
-V^avance^SYNCIN_SUBDOMAIN^str^0^^sync^Sous-domaine(s) de Sync-in (même règle que NEXTCLOUD_SUBDOMAIN : un ou plusieurs noms). Défaut : sync.
-V^avance^IMMICH_SUBDOMAIN^str^0^^photos photo^Sous-domaine(s) d'Immich (photos). Un ou plusieurs noms ; le premier est le principal. Défaut : "photos photo".
-V^avance^JELLYFIN_SUBDOMAIN^str^0^^media^Sous-domaine(s) de Jellyfin (actif si ENABLE_JELLYFIN). Un ou plusieurs noms, ex. "media movies". Défaut : media.
 V^avance^ENABLE_PORTAL^bool^0^^true^Portail : page d'accueil unique (https://<PORTAL_SUBDOMAIN>.<domaine>) avec un lien vers chaque service installé. Demande SWAG et un enregistrement DNS A. Valeurs : true | false. Défaut : true.
-V^avance^PORTAL_SUBDOMAIN^str^0^^home^Sous-domaine(s) du portail. Un ou plusieurs noms. Avec le DNS interne (AdGuard), le même nom marche en local et depuis Internet. Défaut : home.
 V^avance^PORTAL_TITLE^str^0^^Mon serveur^Titre affiché en haut du portail. Défaut : Mon serveur.
 V^avance^PORTAL_AUTH^str^0^^public^Mot de passe du portail : public = demandé seulement depuis Internet (libre en réseau local/VPN) | all = partout | none = jamais. Défaut : public.
 V^avance^PORTAL_USER^str^0^^admin^Utilisateur du mot de passe du portail. Défaut : admin.
