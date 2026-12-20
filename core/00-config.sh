@@ -89,6 +89,7 @@ ENABLE_DNS="skip"
 # MONITOR (CT Uptime Kuma + ntfy + Homepage) : "skip" par défaut.
 ENABLE_MONITOR="skip"
 # AI (CT Ollama + Open WebUI + OCR, GPU NVIDIA de l'hôte) : "skip" par défaut. Voir ct/65-ai.sh.
+ENABLE_PROXUI="skip"          # ProxUI : interface centrale de gestion Proxmox et des services HIS.
 ENABLE_AI="skip"
 
 # Masque la fenêtre "No valid subscription" de l'interface web Proxmox.
