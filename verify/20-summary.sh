@@ -256,6 +256,14 @@ show_summary() {
         echo
     fi
 
+    if [[ "${ENABLE_PROXUI:-false}" == "true" ]]; then
+        echo "ProxUI (interface centrale) :"
+        echo "  CTID      : ${PROXUI_ID}  (${PROXUI_IP})"
+        echo "  Adresse   : https://${PROXUI_SUBDOMAIN}.${DOMAIN} (HTTPS via SWAG)"
+        echo "  Gestion   : ./install.sh --run proxui_status | proxui_update | proxui_bootstrap_disable"
+        echo
+    fi
+
     if [[ "${ENABLE_MAPS:-false}" == "true" ]]; then
         echo "Cartes (Headway, OpenStreetMap):"
         echo "  VMID      : ${MAPS_ID}  (${MAPS_IP}), zone ${MAPS_AREA}"
