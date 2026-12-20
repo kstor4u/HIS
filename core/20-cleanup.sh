@@ -123,6 +123,7 @@ resolve_service_modes() {
         "AI:ct:${AI_ID}:ENABLE_AI"
         "AUTH:ct:${AUTH_ID}:ENABLE_AUTH"
         "MAPS:vm:${MAPS_ID}:ENABLE_MAPS"
+        "PROXUI:ct:${PROXUI_ID}:ENABLE_PROXUI"
     )
 
     SERVICE_RUN=()
