@@ -45,6 +45,7 @@ ct/63-authelia.sh
 ct/65-ai.sh
 ct/70-mail.sh
 ct/80-dns.sh
+ct/95-proxui.sh
 ct/90-monitor.sh
 verify/10-verify.sh
 verify/20-summary.sh
