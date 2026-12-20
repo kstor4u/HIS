@@ -582,6 +582,17 @@ AI_INGEST=true
 AI_COLLECTION="Normes"
 AI_BACKUP=false             # inclure le CT IA dans les sauvegardes vzdump (lourd : modèles)
 
+PROXUI_ID="114"
+PROXUI_HOSTNAME="proxui"
+PROXUI_IP="10.10.10.114/24"
+PROXUI_GATEWAY="10.10.10.1"
+PROXUI_CORES="2"
+PROXUI_MEMORY="4096"
+PROXUI_DISK="24G"
+PROXUI_PORT="8080"
+PROXUI_SUBDOMAIN="proxui"
+PROXUI_REPO="https://github.com/kstor4u/ProxOS.git"
+
 MONITOR_ID="110"
 MONITOR_HOSTNAME="monitor"
 MONITOR_IP="10.10.10.110/24"
