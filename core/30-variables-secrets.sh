@@ -23,6 +23,7 @@ configure_variables() {
     echo "  AI     = ${ENABLE_AI}"
     echo "  AUTH   = ${ENABLE_AUTH}"
     echo "  MAPS   = ${ENABLE_MAPS}"
+    echo "  PROXUI = ${ENABLE_PROXUI}"
     echo "  ARR    = ${ENABLE_ARR}"
     echo "  CROWDSEC = ${ENABLE_CROWDSEC}"
     echo "  HA     = ${ENABLE_HOMEASSISTANT}"
