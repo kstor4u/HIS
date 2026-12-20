@@ -123,6 +123,10 @@ main() {
         secrets_persist
     fi
 
+    if [[ "$ENABLE_PROXUI" == "true" ]]; then
+        if svc_run_only ENABLE_PROXUI; then reconfigure_proxui; else create_proxui_ct; fi
+    fi
+
     if [[ "$ENABLE_AI" == "true" ]]; then
         if svc_run_only ENABLE_AI; then
             ai_reconfigure
