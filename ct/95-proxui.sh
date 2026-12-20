@@ -67,7 +67,8 @@ git clone --depth 1 https://github.com/kstor4u/ProxOS.git /opt/proxui/source
 cp /root/proxui.env /opt/proxui/source/backend/.env
 chmod 600 /opt/proxui/source/backend/.env
 # SWAG atteint l'interface via le réseau privé du CT ; aucun port n'est publié sur Internet directement.
-sed -i 's#127.0.0.1:8080:8080#0.0.0.0:8080:8080#' /opt/proxui/source/deployment/docker-compose.yml
+printf 'PROXUI_BIND_ADDRESS=0.0.0.0\\n' > /opt/proxui/source/deployment/.env
+chmod 600 /opt/proxui/source/deployment/.env
 cd /opt/proxui/source/deployment
 docker compose up -d --build
 docker compose ps
