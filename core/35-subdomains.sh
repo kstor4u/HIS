@@ -10,7 +10,7 @@
 # Après normalisation, la variable d'origine ne contient plus que le nom principal (le reste du code
 # n'a donc pas changé) ; la liste complète est dans SUBDOMAIN_ALL[<variable>].
 
-SUBDOMAIN_VARS="NEXTCLOUD_SUBDOMAIN SYNCIN_SUBDOMAIN IMMICH_SUBDOMAIN JELLYFIN_SUBDOMAIN COLLABORA_SUBDOMAIN ONLYOFFICE_SUBDOMAIN MAIL_SUBDOMAIN NODE_SUBDOMAIN NTFY_SUBDOMAIN HOMEPAGE_SUBDOMAIN PORTAL_SUBDOMAIN AUTH_SUBDOMAIN MAPS_SUBDOMAIN HOMEASSISTANT_SUBDOMAIN KUMA_SUBDOMAIN AI_SUBDOMAIN"
+SUBDOMAIN_VARS="NEXTCLOUD_SUBDOMAIN SYNCIN_SUBDOMAIN IMMICH_SUBDOMAIN JELLYFIN_SUBDOMAIN COLLABORA_SUBDOMAIN ONLYOFFICE_SUBDOMAIN MAIL_SUBDOMAIN NODE_SUBDOMAIN NTFY_SUBDOMAIN HOMEPAGE_SUBDOMAIN PORTAL_SUBDOMAIN AUTH_SUBDOMAIN MAPS_SUBDOMAIN HOMEASSISTANT_SUBDOMAIN KUMA_SUBDOMAIN AI_SUBDOMAIN PROXUI_SUBDOMAIN"
 declare -gA SUBDOMAIN_ALL=()      # variable -> "nom1 nom2 ..."
 declare -gA SUBDOMAIN_RAW=()      # variable -> valeur saisie (pour le fichier de réponses généré)
 SUBDOMAINS_NORMALIZED=false
@@ -69,6 +69,7 @@ subdomain_hosts() {
     [[ "${ENABLE_DOCKER:-false}" == "true" && "${ENABLE_HOMEASSISTANT:-false}" == "true" ]] && sd_all HOMEASSISTANT_SUBDOMAIN
     [[ "${ENABLE_MONITOR:-false}" == "true" && "${MONITOR_KUMA:-false}" == "true" ]] && sd_all KUMA_SUBDOMAIN
     [[ "${ENABLE_AI:-false}" == "true" ]]         && sd_all AI_SUBDOMAIN
+    [[ "${ENABLE_PROXUI:-false}" == "true" ]]     && sd_all PROXUI_SUBDOMAIN
     if [[ "$mode" == "zone" && "${ENABLE_MONITOR:-false}" == "true" ]]; then
         sd_all HOMEPAGE_SUBDOMAIN
     fi
