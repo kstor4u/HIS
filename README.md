@@ -2,7 +2,7 @@
 
 Installateur bash modulaire pour un homelab Proxmox (Nextcloud, Sync-in, Immich, Jellyfin, Home Assistant, Sonarr/Radarr, SWAG, WireGuard, mail, DNS, supervision, XMRig...), plus un serveur de sauvegarde par tirage (`backup-server/`).
 
-Version actuelle : voir `SCRIPT_VERSION` dans `core/00-config.sh` (2.65.2).
+Version actuelle : voir `SCRIPT_VERSION` dans `core/00-config.sh` (2.66.0).
 
 ## Utiliser
 
@@ -25,6 +25,7 @@ Le fichier de réponses et les secrets générés (`proxmox-homelab-answers.json
 | `docs/variables.md` | documentation de toutes les variables (générée) |
 | `docs/etat-du-projet.md` | état, règles de travail, pièges connus, historique |
 | `backup-server/` | serveur de sauvegarde N54L (tirage, miroir + instantanés, test de restauration, Telegram) ; son propre `README.md` |
+| `ct/95-proxui.sh` et `docs/proxui.md` | déploiement de ProxUI dans un CT isolé et opérations de base |
 | `dev/split-modules.py` | découpe un monolithe en modules et le reconstruit à l'identique |
 
 ## Faire évoluer
