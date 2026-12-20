@@ -63,7 +63,7 @@ echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.
 apt-get update
 apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 mkdir -p /opt/proxui/backend
-git clone --depth 1 https://github.com/kstor4u/ProxOS.git /opt/proxui/source
+git clone --depth 1 https://github.com/kstor4u/ProxUI.git /opt/proxui/source
 cp /root/proxui.env /opt/proxui/source/backend/.env
 chmod 600 /opt/proxui/source/backend/.env
 # SWAG atteint l'interface via le réseau privé du CT ; aucun port n'est publié sur Internet directement.
