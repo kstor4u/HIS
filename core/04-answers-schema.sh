@@ -45,6 +45,7 @@ V^services^ENABLE_NODE^str^1^skip^skip^CT 107 : Node.js + MongoDB (voir §6). M�
 V^services^ENABLE_MAIL^str^1^skip^skip^CT 108 : serveur mail autonome (voir §6). Mêmes états. Défaut : skip.
 V^services^ENABLE_DNS^str^1^skip^skip^CT 109 : AdGuard Home, DNS filtrant (voir §6). Mêmes états. Défaut : skip.
 V^services^ENABLE_MONITOR^str^1^skip^skip^CT 110 : Uptime Kuma + ntfy + Homepage (voir §6). Mêmes états. Défaut : skip.
+V^services^ENABLE_PROXUI^str^1^skip^skip^CT 114 : ProxUI (interface centrale de gestion). Mêmes états que les autres services ; installation Docker Compose isolée.
 V^services^ENABLE_AI^str^1^skip^skip^CT 111 : IA locale (Ollama + Open WebUI + OCR des PDF, sur le GPU NVIDIA de l'hôte). Mêmes états. Activation intelligente : RAM vérifiée, XMRig et machine-learning d'Immich bridés, modèles choisis selon la VRAM. Demande une carte NVIDIA (sinon CPU, très lent) et ≥ 8 Go de RAM libres. Défaut : skip.
 V^services^ENABLE_AUTH^str^1^skip^skip^CT 112 : Authelia, connexion unique (SSO) devant SWAG ; protège les cartes. Mêmes états. Défaut : skip.
 V^services^ENABLE_MAPS^str^1^skip^skip^VM 113 : Headway, cartes OpenStreetMap (recherche, itinéraires) sur https://maps.<domaine>. Construction de plusieurs heures. Mêmes états. Défaut : skip.
