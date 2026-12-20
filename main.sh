@@ -126,6 +126,9 @@ main() {
     if [[ "$ENABLE_PROXUI" == "true" ]]; then
         if svc_run_only ENABLE_PROXUI; then reconfigure_proxui; else create_proxui_ct; fi
     fi
+    if [[ "$ENABLE_SWAG" == "true" && "${SERVICE_MODES_USED[ENABLE_PROXUI]:-}" == "remove" ]]; then
+        repair_swag_subdomains || warn "SWAG : nettoyage du proxy ProxUI à vérifier."
+    fi
 
     if [[ "$ENABLE_AI" == "true" ]]; then
         if svc_run_only ENABLE_AI; then
