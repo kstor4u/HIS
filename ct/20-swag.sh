@@ -183,7 +183,8 @@ swag_lan_services_conf_blocks() {
     for spec in \
         "HOMEASSISTANT_SUBDOMAIN|homeassistant|$([[ "${ENABLE_DOCKER:-false}" == "true" && "${ENABLE_HOMEASSISTANT:-false}" == "true" ]] && echo 1)|${DOCKER_IP%%/*}|${HOMEASSISTANT_HTTP_PORT}|50M" \
         "KUMA_SUBDOMAIN|kuma|$([[ "${ENABLE_MONITOR:-false}" == "true" && "${MONITOR_KUMA:-false}" == "true" ]] && echo 1)|${MONITOR_IP%%/*}|${KUMA_PORT}|10M" \
-        "AI_SUBDOMAIN|ai|$([[ "${ENABLE_AI:-false}" == "true" ]] && echo 1)|${AI_IP%%/*}|${AI_WEB_PORT}|100M"; do
+        "AI_SUBDOMAIN|ai|$([[ "${ENABLE_AI:-false}" == "true" ]] && echo 1)|${AI_IP%%/*}|${AI_WEB_PORT}|100M" \
+        "PROXUI_SUBDOMAIN|proxui|$([[ "${ENABLE_PROXUI:-false}" == "true" ]] && echo 1)|${PROXUI_IP%%/*}|${PROXUI_PORT}|50M"; do
         IFS='|' read -r var file active ip port size <<< "$spec"
         if [[ -n "$active" && -n "${SUBDOMAIN_ALL[$var]:-}" ]]; then
             out+="cat > /opt/swag/config/nginx/site-confs/${file}.conf <<'CONF_EOF'
