@@ -161,6 +161,14 @@ verify_installation() {
         pct config "$MAIL_ID"
     fi
 
+    if [[ "$ENABLE_PROXUI" == "true" ]]; then
+
+        echo
+        info "CT PROXUI :"
+        pct config "$PROXUI_ID"
+        proxui_status
+    fi
+
     if [[ "$ENABLE_AI" == "true" ]]; then
 
         echo
