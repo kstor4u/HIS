@@ -125,6 +125,14 @@ class AgentHTTPServer(ThreadingHTTPServer):
         finally:
             self._connection_slots.release()
 
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        # Missing/invalid client certificates are routine unauthenticated
+        # connection failures; avoid dumping noisy TLS tracebacks to the journal.
+        _, error, _ = sys.exc_info()
+        if isinstance(error, ssl.SSLError):
+            return
+        super().handle_error(request, client_address)
+
 
 class AgentHandler(BaseHTTPRequestHandler):
     server_version = "HIS-Agent"
