@@ -1,0 +1,54 @@
+[Unit]
+Description=HIS read-only mTLS status agent
+Documentation=https://github.com/kstor4u/HIS
+Wants=network-online.target
+After=network-online.target pve-cluster.service
+RequiresMountsFor=/opt/his/agent /etc/his-agent/tls /var/lib/his-agent
+ConditionPathIsExecutable=/usr/bin/python3
+ConditionPathIsExecutable=/usr/sbin/pct
+ConditionPathIsExecutable=/usr/sbin/qm
+
+[Service]
+Type=simple
+User=root
+Group=root
+EnvironmentFile=/etc/his-agent/agent.env
+WorkingDirectory=/opt/his/agent
+ExecStartPre=/usr/bin/test -r /etc/his-agent/tls/server.crt
+ExecStartPre=/usr/bin/test -r /etc/his-agent/tls/server.key
+ExecStartPre=/usr/bin/test -r /etc/his-agent/tls/client-ca.crt
+ExecStartPre=/usr/bin/test -d /var/lib/his-agent
+ExecStart=/usr/bin/python3 /opt/his/agent/server.py
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=20
+TimeoutStopSec=15
+KillSignal=SIGTERM
+KillMode=mixed
+UMask=0077
+LimitNOFILE=256
+TasksMax=32
+MemoryMax=256M
+CPUQuota=50%
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadOnlyPaths=/opt/his/agent /etc/his-agent
+ReadWritePaths=/var/lib/his-agent
+
+[Install]
+WantedBy=multi-user.target

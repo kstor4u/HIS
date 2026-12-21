@@ -177,3 +177,12 @@ Before startup, the runtime requires root execution, root-owned certificate/CA f
 
 
 The API rejects non-ASCII or duplicate `Content-Length` values, caps active connections at 16, and keeps the worker alive through transient SQLite failures. Interrupted in-flight status jobs are requeued on restart; status probes are read-only and may be safely repeated.
+
+
+## systemd installation candidate (not enabled)
+
+`agent/install.sh --install` installs the Python agent and fixed wrappers under `/opt/his/agent`, creates root-owned TLS/state directories, writes a root-only environment file if one does not already exist, installs `his-agent.service`, and runs `systemctl daemon-reload`. It deliberately does **not** enable or start the service, generate certificates, configure a client CN, or modify the firewall.
+
+The service runs as root because the fixed Proxmox `pct`/`qm` commands require host privileges. The unit adds systemd filesystem/kernel/resource restrictions and allows only Unix/IPv4/IPv6 address families. These restrictions are a candidate profile, not yet validated against live Proxmox command behavior; `ProtectControlGroups`, `ProtectSystem`, and the QEMU guest-agent paths must be checked on a disposable Proxmox host before enabling it.
+
+The default listener is loopback-only. Do not bind it to a LAN address until the client certificate CN is configured and the Proxmox firewall permits TCP/9443 only from the ProxUI CT. The server validates that TLS files and its state directory are root-owned and private at runtime. No production service has been installed or started by this change.
