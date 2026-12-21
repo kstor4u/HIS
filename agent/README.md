@@ -14,7 +14,7 @@
 - Enforces its timeout and 16 KiB stdout cap while streaming output.
 - Requires all three expected Compose services (`backend`, `frontend`, `mongodb`) before reporting a healthy aggregate state.
 
-## Fixed Docker VM power-state probe
+## Fixed SWAG status probe\n\n`wrappers/swag_status.py` checks CT 101 and, only when it is running, inspects the fixed Docker container `swag` using `docker inspect --format {{.State.Status}}`. It returns only a normalized state; it does not expose Nginx configuration, certificates, domains, IPs, logs, or container metadata. The probe fails closed on unknown states and has no caller-controlled arguments.\n\nThis confirms only the container process state, not certificate validity, reverse-proxy correctness, or external reachability.\n\n## Fixed Docker VM power-state probe
 
 `wrappers/docker_vm_status.py` reports only the Proxmox power state of VM 103 using `qm status 103`. It does not inspect Docker or applications.
 
