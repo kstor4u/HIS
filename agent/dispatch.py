@@ -33,6 +33,11 @@ WRAPPERS = {
     "ai": "ai_status.py",
     "wireguard": "wireguard_status.py",
 }
+EXPECTED_GUEST_IDS = {
+    "proxui": 114, "docker": 103, "docker-engine": 103, "docker-apps": 103,
+    "swag": 101, "monitor": 110, "dns": 109, "mail": 108,
+    "crowdsec": 101, "node": 107, "xmrig": 105, "ai": 111, "wireguard": 106,
+}
 ALLOWED_STATES = {"running", "stopped", "degraded", "not_found", "unknown", "failed"}
 
 
@@ -148,7 +153,7 @@ def _validate_result(result: Any, service_id: str) -> None:
         raise DispatchError("wrapper_response_identity_invalid")
     if result["serviceId"] != service_id or result["operation"] != "status":
         raise DispatchError("wrapper_response_identity_invalid")
-    if type(result["guestId"]) is not int or result["guestId"] < 1:
+    if type(result["guestId"]) is not int or result["guestId"] != EXPECTED_GUEST_IDS[service_id]:
         raise DispatchError("wrapper_guest_id_invalid")
     if not isinstance(result["state"], str) or result["state"] not in ALLOWED_STATES:
         raise DispatchError("wrapper_state_invalid")
