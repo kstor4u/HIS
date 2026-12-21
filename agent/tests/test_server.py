@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from job_store import JobStore, JobStoreError
 from protocol import parse_remote_request
-from server import AgentHandler, JobWorker, _client_common_names, build_tls_context
+from server import AgentHandler, AllowedClients, JobWorker, RateLimiter, _client_common_names, build_tls_context
 
 
 def request_body(**overrides):
@@ -113,6 +113,72 @@ class WorkerTests(unittest.TestCase):
             finally:
                 worker.stop()
                 worker.join(timeout=2)
+
+
+class AllowedClientsTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = Path(self.directory.name) / "allowed-clients"
+
+    def clients(self, **kwargs):
+        import os
+        return AllowedClients(set(), str(self.path), required_uid=os.geteuid(), **kwargs)
+
+    def write(self, text, mode=0o600):
+        self.path.write_text(text, encoding="utf-8")
+        self.path.chmod(mode)
+
+    def test_static_set_is_used_without_a_file(self):
+        self.assertEqual(AllowedClients({"a", "b"})(), frozenset({"a", "b"}))
+
+    def test_file_changes_apply_without_restart_and_revoke_clients(self):
+        clients = self.clients()
+        self.write("# production\nproxui-prod, proxui-dev\n")
+        self.assertEqual(clients(), frozenset({"proxui-prod", "proxui-dev"}))
+        self.write("proxui-prod\n")
+        self.assertEqual(clients(), frozenset({"proxui-prod"}))
+
+    def test_bad_tokens_are_ignored(self):
+        self.write("ok-name\n../evil\n\"quoted\"\n")
+        self.assertEqual(self.clients()(), frozenset({"ok-name"}))
+
+    def test_missing_file_denies_everyone(self):
+        self.assertEqual(self.clients()(), frozenset())
+
+    def test_group_or_world_writable_file_denies_everyone(self):
+        self.write("proxui-prod\n", mode=0o666)
+        self.assertEqual(self.clients()(), frozenset())
+
+    def test_wrong_owner_denies_everyone(self):
+        self.write("proxui-prod\n")
+        import os
+        self.assertEqual(AllowedClients(set(), str(self.path), required_uid=os.geteuid() + 1)(), frozenset())
+
+    def test_symlink_is_refused(self):
+        target = Path(self.directory.name) / "real"
+        target.write_text("proxui-prod\n", encoding="utf-8")
+        target.chmod(0o600)
+        self.path.symlink_to(target)
+        self.assertEqual(self.clients()(), frozenset())
+
+
+class RateLimiterTests(unittest.TestCase):
+    def test_burst_then_refill(self):
+        now = [0.0]
+        limiter = RateLimiter(60, clock=lambda: now[0])
+        self.assertTrue(all(limiter.allow("c") for _ in range(60)))
+        self.assertFalse(limiter.allow("c"))
+        now[0] += 2.0
+        self.assertTrue(limiter.allow("c"))
+        self.assertTrue(limiter.allow("c"))
+        self.assertFalse(limiter.allow("c"))
+
+    def test_clients_have_separate_buckets(self):
+        limiter = RateLimiter(1, clock=lambda: 0.0)
+        self.assertTrue(limiter.allow("a"))
+        self.assertFalse(limiter.allow("a"))
+        self.assertTrue(limiter.allow("b"))
 
 
 class TLSHelpersTests(unittest.TestCase):

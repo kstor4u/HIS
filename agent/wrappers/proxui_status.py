@@ -6,6 +6,7 @@ Install root-owned on the Proxmox host; do not expose this script directly.
 """
 from __future__ import annotations
 
+import re
 import json
 import os
 import selectors
@@ -14,7 +15,9 @@ import sys
 import time
 from datetime import datetime, timezone
 
-GUEST_ID = "114"
+GUEST_ID = os.environ.get("HIS_GUEST_ID", "114")
+if not re.fullmatch(r"[1-9][0-9]{2,8}", GUEST_ID):
+    raise SystemExit(2)
 TIMEOUT_SECONDS = 8
 MAX_OUTPUT_BYTES = 16_384
 ALLOWED_COMPONENTS = {"backend", "frontend", "mongodb"}
@@ -140,7 +143,7 @@ def probe() -> dict:
                 "schemaVersion": 1,
                 "serviceId": "proxui",
                 "operation": "status",
-                "guestId": 114,
+                "guestId": int(GUEST_ID),
                 "state": "stopped",
                 "components": [],
                 "observedAt": datetime.now(timezone.utc).isoformat(),
@@ -160,7 +163,7 @@ def probe() -> dict:
         "schemaVersion": 1,
         "serviceId": "proxui",
         "operation": "status",
-        "guestId": 114,
+        "guestId": int(GUEST_ID),
         "state": overall,
         "components": components,
         "observedAt": datetime.now(timezone.utc).isoformat(),

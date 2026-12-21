@@ -2,6 +2,7 @@
 """Fixed, read-only AI systemd status probe for CT 111."""
 from __future__ import annotations
 
+import re
 import json
 import os
 import selectors
@@ -10,7 +11,9 @@ import sys
 import time
 from datetime import datetime, timezone
 
-CT_ID = "111"
+CT_ID = os.environ.get("HIS_GUEST_ID", "111")
+if not re.fullmatch(r"[1-9][0-9]{2,8}", CT_ID):
+    raise SystemExit(2)
 TIMEOUT_SECONDS = 6
 MAX_OUTPUT_BYTES = 1024
 
@@ -80,20 +83,20 @@ def run_fixed(argv: list[str]) -> str:
 
 
 def probe() -> dict:
-    status = run_fixed(["/usr/sbin/pct", "status", "111"])
+    status = run_fixed(["/usr/sbin/pct", "status", CT_ID])
     if status == "status: stopped":
         state = "stopped"
         components = []
     elif status == "status: running":
         ollama = run_fixed([
-            "/usr/sbin/pct", "exec", "111", "--",
+            "/usr/sbin/pct", "exec", CT_ID, "--",
             "/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", "ollama",
         ])
         if ollama not in {"active", "inactive", "failed", "activating", "deactivating"}:
             raise ProbeError("ollama_state_unrecognized")
         ollama_state = "running" if ollama == "active" else "degraded"
         webui = run_fixed([
-            "/usr/sbin/pct", "exec", "111", "--",
+            "/usr/sbin/pct", "exec", CT_ID, "--",
             "/usr/bin/docker", "ps", "-a", "--filter", "name=^/open-webui$",
             "--format", "{{.State}}",
         ])
@@ -117,7 +120,7 @@ def probe() -> dict:
         "schemaVersion": 1,
         "serviceId": "ai",
         "operation": "status",
-        "guestId": 111,
+        "guestId": int(CT_ID),
         "state": state,
         "components": components,
         "observedAt": datetime.now(timezone.utc).isoformat(),

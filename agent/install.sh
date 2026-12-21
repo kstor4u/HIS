@@ -63,6 +63,12 @@ HIS_AGENT_KEY=/etc/his-agent/tls/server.key
 HIS_AGENT_CLIENT_CA=/etc/his-agent/tls/client-ca.crt
 # Comma-separated exact client certificate Common Names. Empty disables startup.
 HIS_ALLOWED_CLIENT_CN=
+# Optional: root-owned file (one CN per line) re-read on every request. When set it
+# replaces HIS_ALLOWED_CLIENT_CN, so removing a CN there revokes that client at once.
+# HIS_ALLOWED_CLIENT_CN_FILE=/etc/his-agent/allowed-clients
+HIS_AGENT_WORKERS=3
+HIS_AGENT_RATE_LIMIT_PER_MINUTE=120
+HIS_AGENT_RESULT_CACHE_SECONDS=10
 EOF
 fi
 chown root:root "${ENV_FILE}"

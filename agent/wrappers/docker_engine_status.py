@@ -6,6 +6,7 @@ guest through QGA, but is read-only and has no user-controlled arguments.
 """
 from __future__ import annotations
 
+import re
 import json
 import os
 import selectors
@@ -14,7 +15,9 @@ import sys
 import time
 from datetime import datetime, timezone
 
-VM_ID = "103"
+VM_ID = os.environ.get("HIS_GUEST_ID", "103")
+if not re.fullmatch(r"[1-9][0-9]{2,8}", VM_ID):
+    raise SystemExit(2)
 TIMEOUT_SECONDS = 8
 MAX_OUTPUT_BYTES = 4096
 
@@ -127,7 +130,7 @@ def probe() -> dict:
         "schemaVersion": 1,
         "serviceId": "docker",
         "operation": "engine-status",
-        "guestId": 103,
+        "guestId": int(VM_ID),
         "state": state,
         "components": [],
         "observedAt": datetime.now(timezone.utc).isoformat(),

@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import copy
 import selectors
 import signal
+import stat
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -38,11 +41,39 @@ EXPECTED_GUEST_IDS = {
     "swag": 101, "monitor": 110, "dns": 109, "mail": 108,
     "crowdsec": 101, "node": 107, "xmrig": 105, "ai": 111, "wireguard": 106,
 }
+GUEST_IDS_FILE_ENV = "HIS_AGENT_GUEST_IDS_FILE"
+GUEST_IDS_REQUIRED_UID = 0
 ALLOWED_STATES = {"running", "stopped", "degraded", "not_found", "unknown", "failed"}
 
 
 class DispatchError(Exception):
     pass
+
+
+def _guest_ids() -> dict[str, int]:
+    """Guest IDs per service: the defaults, overridden by an optional root-owned
+    JSON file ({"swag": 101, ...}) so installations that changed HIS IDs still
+    work. Any problem with the file fails closed."""
+    ids = dict(EXPECTED_GUEST_IDS)
+    path = os.environ.get(GUEST_IDS_FILE_ENV, "").strip()
+    if not path:
+        return ids
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != GUEST_IDS_REQUIRED_UID \
+                or info.st_mode & 0o022 or info.st_size > 4096:
+            raise DispatchError("guest_ids_invalid")
+        with open(path, "r", encoding="utf-8") as handle:
+            overrides = json.loads(handle.read(4097), object_pairs_hook=_unique_object)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, DispatchError) as exc:
+        raise DispatchError("guest_ids_invalid") from exc
+    if not isinstance(overrides, dict) or not set(overrides) <= set(WRAPPERS):
+        raise DispatchError("guest_ids_invalid")
+    for service_id, guest_id in overrides.items():
+        if type(guest_id) is not int or not 100 <= guest_id <= 999999999:
+            raise DispatchError("guest_ids_invalid")
+        ids[service_id] = guest_id
+    return ids
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -93,7 +124,10 @@ def _run_wrapper(service_id: str) -> dict[str, Any]:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             shell=False,
-            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "PYTHONUNBUFFERED": "1"},
+            env={
+                "PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "PYTHONUNBUFFERED": "1",
+                "HIS_GUEST_ID": str(_guest_ids()[service_id]),
+            },
             close_fds=True,
             start_new_session=True,
         )
@@ -153,7 +187,7 @@ def _validate_result(result: Any, service_id: str) -> None:
         raise DispatchError("wrapper_response_identity_invalid")
     if result["serviceId"] != service_id or result["operation"] != "status":
         raise DispatchError("wrapper_response_identity_invalid")
-    if type(result["guestId"]) is not int or result["guestId"] != EXPECTED_GUEST_IDS[service_id]:
+    if type(result["guestId"]) is not int or result["guestId"] != _guest_ids()[service_id]:
         raise DispatchError("wrapper_guest_id_invalid")
     if not isinstance(result["state"], str) or result["state"] not in ALLOWED_STATES:
         raise DispatchError("wrapper_state_invalid")
@@ -170,9 +204,58 @@ def _validate_result(result: Any, service_id: str) -> None:
         raise DispatchError("wrapper_timestamp_invalid")
 
 
+# Probes on the same guest never run concurrently, and a fresh result for a
+# service is reused for a few seconds so that several administrators (or a
+# refreshing page) do not multiply `qm guest exec` calls. The result keeps its
+# original `observedAt`, so the age of the data stays visible.
+_GUEST_LOCKS: dict[int, threading.Lock] = {}
+_GUEST_LOCKS_GUARD = threading.Lock()
+
+
+def _guest_lock(guest_id: int) -> threading.Lock:
+    with _GUEST_LOCKS_GUARD:
+        return _GUEST_LOCKS.setdefault(guest_id, threading.Lock())
+
+_RESULT_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_CACHE_LOCK = threading.Lock()
+DEFAULT_RESULT_CACHE_SECONDS = 10.0
+MAX_RESULT_CACHE_SECONDS = 60.0
+
+
+def _cache_ttl() -> float:
+    try:
+        ttl = float(os.environ.get("HIS_AGENT_RESULT_CACHE_SECONDS", DEFAULT_RESULT_CACHE_SECONDS))
+    except ValueError:
+        return DEFAULT_RESULT_CACHE_SECONDS
+    return min(max(ttl, 0.0), MAX_RESULT_CACHE_SECONDS)
+
+
+def clear_result_cache() -> None:
+    with _CACHE_LOCK:
+        _RESULT_CACHE.clear()
+
+
+def _cached_result(service_id: str, ttl: float) -> dict[str, Any] | None:
+    if ttl <= 0:
+        return None
+    with _CACHE_LOCK:
+        entry = _RESULT_CACHE.get(service_id)
+    if entry is None or time.monotonic() - entry[0] > ttl:
+        return None
+    return copy.deepcopy(entry[1])
+
+
 def dispatch(raw: bytes) -> dict[str, Any]:
     request = parse_request(raw)
-    result = _run_wrapper(str(request["serviceId"]))
+    service_id = str(request["serviceId"])
+    ttl = _cache_ttl()
+    with _guest_lock(_guest_ids()[service_id]):
+        result = _cached_result(service_id, ttl)
+        if result is None:
+            result = _run_wrapper(service_id)
+            if ttl > 0:
+                with _CACHE_LOCK:
+                    _RESULT_CACHE[service_id] = (time.monotonic(), copy.deepcopy(result))
     return {"schemaVersion": 1, "requestId": request["requestId"], "result": result}
 
 

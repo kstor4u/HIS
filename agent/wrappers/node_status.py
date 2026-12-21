@@ -2,6 +2,7 @@
 """Fixed, read-only status probe for the NODE stack in CT 107."""
 from __future__ import annotations
 
+import re
 import json
 import os
 import selectors
@@ -10,7 +11,9 @@ import sys
 import time
 from datetime import datetime, timezone
 
-CT_ID = "107"
+CT_ID = os.environ.get("HIS_GUEST_ID", "107")
+if not re.fullmatch(r"[1-9][0-9]{2,8}", CT_ID):
+    raise SystemExit(2)
 TIMEOUT_SECONDS = 8
 MAX_OUTPUT_BYTES = 8192
 ALLOWED_SERVICES = {"mongo", "node"}
@@ -151,7 +154,7 @@ def probe() -> dict:
         "schemaVersion": 1,
         "serviceId": "node",
         "operation": "status",
-        "guestId": 107,
+        "guestId": int(CT_ID),
         "state": state,
         "components": components,
         "observedAt": datetime.now(timezone.utc).isoformat(),

@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from server import AgentHandler, AgentHTTPServer, build_tls_context
+from server import AgentHandler, AgentHTTPServer, AllowedClients, RateLimiter, build_tls_context
 
 
 class FakeStore:
@@ -197,6 +197,26 @@ class MTLSAgentIntegrationTests(unittest.TestCase):
 
     def test_rejects_allowlisted_common_name_without_matching_uri_san(self):
         status, payload = self.request("GET", "/health", context=self.nosan_context)
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"], "client_certificate_not_allowed")
+
+    def test_rate_limit_answers_429_with_retry_after(self):
+        self.httpd.rate_limiter = RateLimiter(2, clock=lambda: 0.0)
+        self.assertEqual(self.request("GET", "/health")[0], 200)
+        self.assertEqual(self.request("GET", "/health")[0], 200)
+        status, payload = self.request("GET", "/health")
+        self.assertEqual(status, 429)
+        self.assertEqual(payload["error"], "rate_limited")
+
+    def test_revoking_a_cn_in_the_allowlist_file_takes_effect_immediately(self):
+        import os
+        allow_file = self.directory / "allowed-clients"
+        allow_file.write_text("proxui-test\n", encoding="utf-8")
+        allow_file.chmod(0o600)
+        self.httpd.allowed_client_cns = AllowedClients(set(), str(allow_file), required_uid=os.geteuid())
+        self.assertEqual(self.request("GET", "/health")[0], 200)
+        allow_file.write_text("someone-else\n", encoding="utf-8")
+        status, payload = self.request("GET", "/health")
         self.assertEqual(status, 403)
         self.assertEqual(payload["error"], "client_certificate_not_allowed")
 

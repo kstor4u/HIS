@@ -2,6 +2,7 @@
 """Fixed, read-only XMRig systemd status probe for CT 105."""
 from __future__ import annotations
 
+import re
 import json
 import os
 import selectors
@@ -10,7 +11,9 @@ import sys
 import time
 from datetime import datetime, timezone
 
-CT_ID = "105"
+CT_ID = os.environ.get("HIS_GUEST_ID", "105")
+if not re.fullmatch(r"[1-9][0-9]{2,8}", CT_ID):
+    raise SystemExit(2)
 TIMEOUT_SECONDS = 6
 MAX_OUTPUT_BYTES = 1024
 
@@ -101,7 +104,7 @@ def probe() -> dict:
         "schemaVersion": 1,
         "serviceId": "xmrig",
         "operation": "status",
-        "guestId": 105,
+        "guestId": int(CT_ID),
         "state": state,
         "components": [{"name": "xmrig", "state": state}] if status == "status: running" else [],
         "observedAt": datetime.now(timezone.utc).isoformat(),

@@ -79,6 +79,74 @@ def client_identity_allowed(certificate: dict[str, Any], allowed_common_names: s
     )
 
 
+CLIENT_CN_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+
+
+class AllowedClients:
+    """Allowlisted client CNs, optionally re-read from a root-owned file.
+
+    With a file configured the file is the only source: removing a CN there
+    revokes that client on its next request, without restarting the agent. Any
+    problem with the file (missing, wrong owner, writable by others, not a
+    regular file) denies every client until it is fixed.
+    """
+
+    def __init__(self, static: set[str], file_path: str | None = None, required_uid: int = 0):
+        self._static = frozenset(static)
+        self._path = file_path
+        self._required_uid = required_uid
+        self._stamp: tuple[int, int, int] | None = None
+        self._names: frozenset[str] = frozenset()
+        self._lock = threading.Lock()
+
+    def __call__(self) -> frozenset[str]:
+        if not self._path:
+            return self._static
+        with self._lock:
+            try:
+                info = os.lstat(self._path)
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != self._required_uid or info.st_mode & 0o022:
+                    raise OSError("permissions")
+                stamp = (info.st_mtime_ns, info.st_size, info.st_ino)
+                if stamp != self._stamp:
+                    with open(self._path, "r", encoding="utf-8") as handle:
+                        text = handle.read(16384)
+                    names = set()
+                    for line in text.splitlines():
+                        for token in re.split(r"[,\s]+", line.split("#", 1)[0]):
+                            if CLIENT_CN_PATTERN.fullmatch(token):
+                                names.add(token)
+                    self._names = frozenset(names)
+                    self._stamp = stamp
+                return self._names
+            except (OSError, UnicodeDecodeError):
+                self._stamp = None
+                self._names = frozenset()
+                return self._names
+
+
+class RateLimiter:
+    """Per-client token bucket: a burst of ``per_minute`` requests, refilled evenly."""
+
+    def __init__(self, per_minute: int, clock: Any = time.monotonic):
+        self._capacity = float(per_minute)
+        self._rate = per_minute / 60.0
+        self._clock = clock
+        self._buckets: dict[str, tuple[float, float]] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, client: str) -> bool:
+        now = self._clock()
+        with self._lock:
+            tokens, stamp = self._buckets.get(client, (self._capacity, now))
+            tokens = min(self._capacity, tokens + (now - stamp) * self._rate)
+            if tokens < 1.0:
+                self._buckets[client] = (tokens, now)
+                return False
+            self._buckets[client] = (tokens - 1.0, now)
+            return True
+
+
 def build_tls_context(ca_file: str, cert_file: str, key_file: str) -> ssl.SSLContext:
     """Create a server TLS context that requires a client certificate."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -168,9 +236,11 @@ class AgentHandler(BaseHTTPRequestHandler):
         # Never log request bodies, query strings, client addresses, or headers.
         sys.stderr.write("his-agent: " + (fmt % args).split(" ")[0] + "\n")
 
-    def _send(self, status: int, payload: dict[str, Any]) -> None:
+    def _send(self, status: int, payload: dict[str, Any], retry_after: int | None = None) -> None:
         raw = _json_bytes(payload)
         self.send_response(status)
+        if retry_after is not None:
+            self.send_header("Retry-After", str(retry_after))
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
@@ -183,7 +253,14 @@ class AgentHandler(BaseHTTPRequestHandler):
             certificate = self.connection.getpeercert()
         except (AttributeError, ssl.SSLError):
             return False
-        return client_identity_allowed(certificate, self.server.allowed_client_cns)
+        allowed = self.server.allowed_client_cns
+        if callable(allowed):
+            allowed = allowed()
+        if not client_identity_allowed(certificate, set(allowed)):
+            return False
+        # Keyed by CN: only allowlisted clients ever get a bucket.
+        self._client_key = ",".join(sorted(_client_common_names(certificate)))
+        return True
 
     def _path(self) -> str:
         parsed = urlsplit(self.path)
@@ -208,6 +285,10 @@ class AgentHandler(BaseHTTPRequestHandler):
     def _authorize(self) -> bool:
         if not self._authorized_client():
             self._send(403, {"error": "client_certificate_not_allowed"})
+            return False
+        limiter = getattr(self.server, "rate_limiter", None)
+        if limiter is not None and not limiter.allow(self._client_key):
+            self._send(429, {"error": "rate_limited"}, retry_after=5)
             return False
         return True
 
@@ -278,8 +359,8 @@ class AgentHandler(BaseHTTPRequestHandler):
 
 
 class JobWorker(threading.Thread):
-    def __init__(self, store: JobStore, dispatch_fn: Callable[[bytes], dict[str, Any]]):
-        super().__init__(name="his-agent-job-worker", daemon=True)
+    def __init__(self, store: JobStore, dispatch_fn: Callable[[bytes], dict[str, Any]], index: int = 0):
+        super().__init__(name="his-agent-job-worker-%d" % index, daemon=True)
         self.store = store
         self.dispatch_fn = dispatch_fn
         self.stopping = threading.Event()
@@ -325,8 +406,19 @@ def serve() -> int:
         for item in os.environ.get("HIS_ALLOWED_CLIENT_CN", "").split(",")
         if item.strip()
     }
-    if not allowed or any(len(item) > 128 for item in allowed):
+    cn_file = os.environ.get("HIS_ALLOWED_CLIENT_CN_FILE", "").strip() or None
+    clients = AllowedClients(allowed, cn_file)
+    if not clients() or any(len(item) > 128 for item in allowed):
         raise RuntimeError("allowed_client_cn_required")
+    try:
+        worker_count = int(os.environ.get("HIS_AGENT_WORKERS", "3"))
+        rate_limit = int(os.environ.get("HIS_AGENT_RATE_LIMIT_PER_MINUTE", "120"))
+    except ValueError as exc:
+        raise RuntimeError("configuration_invalid") from exc
+    if not 1 <= worker_count <= 8:
+        raise RuntimeError("workers_invalid")
+    if not 0 <= rate_limit <= 6000:
+        raise RuntimeError("rate_limit_invalid")
     try:
         port = int(port_text)
     except ValueError as exc:
@@ -345,19 +437,23 @@ def serve() -> int:
     from dispatch import dispatch
     store = JobStore(db_path)
     os.chmod(db_path, 0o600)
-    worker = JobWorker(store, dispatch)
+    workers = [JobWorker(store, dispatch, index) for index in range(worker_count)]
     server = AgentHTTPServer((bind, port), AgentHandler)
-    server.allowed_client_cns = allowed
+    server.allowed_client_cns = clients
+    server.rate_limiter = RateLimiter(rate_limit) if rate_limit else None
     server.store = store
     server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
-    worker.start()
+    for worker in workers:
+        worker.start()
     try:
         server.serve_forever(poll_interval=0.25)
     finally:
         server.shutdown()
         server.server_close()
-        worker.stop()
-        worker.join(timeout=5)
+        for worker in workers:
+            worker.stop()
+        for worker in workers:
+            worker.join(timeout=5)
     return 0
 
 

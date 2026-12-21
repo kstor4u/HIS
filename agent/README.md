@@ -186,3 +186,17 @@ The API rejects non-ASCII or duplicate `Content-Length` values, caps active conn
 The service runs as root because the fixed Proxmox `pct`/`qm` commands require host privileges. The unit adds systemd filesystem/kernel/resource restrictions and allows only Unix/IPv4/IPv6 address families. These restrictions are a candidate profile, not yet validated against live Proxmox command behavior; `ProtectControlGroups`, `ProtectSystem`, and the QEMU guest-agent paths must be checked on a disposable Proxmox host before enabling it.
 
 The default listener is loopback-only. Do not bind it to a LAN address until the client certificate CN is configured and the Proxmox firewall permits TCP/9443 only from the ProxUI CT. The server validates that TLS files and its state directory are root-owned and private at runtime. No production service has been installed or started by this change.
+
+## Tuning and operations
+
+All settings live in `/etc/his-agent/agent.env`.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `HIS_AGENT_WORKERS` | `3` (1–8) | Parallel probe workers. Probes that target the same guest never overlap, so a second probe of the same Docker VM waits for the first. |
+| `HIS_AGENT_RESULT_CACHE_SECONDS` | `10` (0–60) | A fresh result for a service is reused for this long. `observedAt` keeps the original probe time, so the age of the data stays visible. `0` disables the cache. |
+| `HIS_AGENT_RATE_LIMIT_PER_MINUTE` | `120` (0–6000) | Per-client token bucket (burst = this value). Excess requests get `429 rate_limited` with `Retry-After`. `0` disables the limit. |
+| `HIS_ALLOWED_CLIENT_CN_FILE` | unset | Root-owned file (not group/world writable) with one CN per line (`#` comments allowed), re-read on every request. When set it replaces `HIS_ALLOWED_CLIENT_CN`; removing a CN revokes that client immediately, and any problem with the file denies every client. |
+| `HIS_AGENT_GUEST_IDS_FILE` | unset | Root-owned JSON file such as `{"swag": 201, "crowdsec": 201}` for installations that changed HIS guest IDs. Only known service names and integers 100–999999999 are accepted; any error makes probes fail rather than guess. |
+
+Probes receive the resolved guest ID through `HIS_GUEST_ID`; run by hand without it, they use the HIS default IDs.
