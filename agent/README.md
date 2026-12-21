@@ -118,3 +118,16 @@ This is a container/process-level check only. It does not call the Node applicat
 `wrappers/xmrig_status.py` checks CT 105 and reads only the fixed systemd unit `xmrig` using `systemctl show -p ActiveState --value xmrig`. An active unit is reported as running; inactive, failed, activating, or deactivating states are degraded. No mining configuration, wallet/pool details, resource metrics, or logs are returned.
 
 This reports only systemd's unit state. It does not validate mining pool connectivity, accepted shares, hash rate, or the behavior of the separate `xmrig-monitor` service. Tests are mocked and require live pre-production validation.
+
+
+## Fixed AI stack status probe
+
+`wrappers/ai_status.py` checks CT 111, the fixed systemd unit `ollama`, and the fixed Docker container `open-webui`. It returns only normalized process/container states. It deliberately does not enumerate models, report GPU name or memory, inspect active prompts, or expose Open WebUI data, users, configuration, or logs.
+
+This is not a functional AI test: it does not call the Ollama API, load a model, verify inference, check GPU acceleration, or test Open WebUI HTTP health. A running Ollama unit and Open WebUI container only establish that those processes are started. Tests are mocked and require live pre-production validation.
+
+## Fixed WireGuard status probe
+
+`wrappers/wireguard_status.py` checks CT 106 and the fixed systemd unit `wg-quick@wg0`. It returns only the unit state and never calls `wg show`, `wg-homelab status`, peer listings, endpoint checks, or Tor tests. It therefore exposes no public keys, VPN addresses, peer names, endpoints, latest handshakes, exit routing, or Tor egress details.
+
+This is a service-state check only. It does not prove that UDP is reachable, that a peer can establish a tunnel, that forwarding works, or that DNS/routes behave correctly. Tests are mocked and require live pre-production validation.
