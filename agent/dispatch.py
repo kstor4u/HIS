@@ -16,7 +16,6 @@ from typing import Any
 MAX_REQUEST_BYTES = 4096
 MAX_RESPONSE_BYTES = 16384
 PROCESS_TIMEOUT_SECONDS = 12
-WRAPPER_TIMEOUT_SECONDS = 8
 
 WRAPPERS = {
     "proxui": "proxui_status.py",
@@ -144,11 +143,13 @@ def _validate_result(result: Any, service_id: str) -> None:
     required = {"schemaVersion", "serviceId", "operation", "guestId", "state", "components", "observedAt"}
     if not isinstance(result, dict) or set(result) != required:
         raise DispatchError("wrapper_response_shape_invalid")
-    if result["schemaVersion"] != 1 or result["serviceId"] != service_id or result["operation"] != "status":
+    if type(result["schemaVersion"]) is not int or result["schemaVersion"] != 1:
+        raise DispatchError("wrapper_response_identity_invalid")
+    if result["serviceId"] != service_id or result["operation"] != "status":
         raise DispatchError("wrapper_response_identity_invalid")
     if type(result["guestId"]) is not int or result["guestId"] < 1:
         raise DispatchError("wrapper_guest_id_invalid")
-    if result["state"] not in ALLOWED_STATES:
+    if not isinstance(result["state"], str) or result["state"] not in ALLOWED_STATES:
         raise DispatchError("wrapper_state_invalid")
     if not isinstance(result["components"], list) or len(result["components"]) > 16:
         raise DispatchError("wrapper_components_invalid")
@@ -157,7 +158,7 @@ def _validate_result(result: Any, service_id: str) -> None:
             raise DispatchError("wrapper_component_invalid")
         if not isinstance(component["name"], str) or not component["name"] or len(component["name"]) > 64:
             raise DispatchError("wrapper_component_invalid")
-        if component["state"] not in ALLOWED_STATES:
+        if not isinstance(component["state"], str) or component["state"] not in ALLOWED_STATES:
             raise DispatchError("wrapper_component_invalid")
     if not isinstance(result["observedAt"], str) or len(result["observedAt"]) > 64:
         raise DispatchError("wrapper_timestamp_invalid")
