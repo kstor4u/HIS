@@ -14,7 +14,7 @@ class DockerEngineStatusTests(unittest.TestCase):
         return json.dumps({
             "exited": 1,
             "exitcode": exitcode,
-            "out-data": state + "\\n",
+            "out-data": state + chr(10),
             "out-truncated": 0,
         })
 
@@ -46,6 +46,7 @@ class DockerEngineStatusTests(unittest.TestCase):
             json.dumps({"exited": 1, "exitcode": 0, "out-data": "active", "out-truncated": 1}),
             self.guest_result("something-else"),
             self.guest_result("inactive", 1),
+            json.dumps({"exited": 1, "exitcode": 0, "out-data": "active"}),
         ]
         for raw in invalid:
             with self.subTest(raw=raw):
