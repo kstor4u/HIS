@@ -6,6 +6,7 @@ import json
 import os
 import re
 import signal
+import sqlite3
 import ssl
 import sys
 import threading
@@ -188,7 +189,11 @@ class AgentHandler(BaseHTTPRequestHandler):
             except ValueError:
                 self._send(404, {"error": "job_not_found"})
                 return
-            job = self.server.store.get(job_id)
+            try:
+                job = self.server.store.get(job_id)
+            except sqlite3.Error:
+                self._send(503, {"error": "storage_unavailable"})
+                return
             if job is None:
                 self._send(404, {"error": "job_not_found"})
             else:
@@ -207,12 +212,19 @@ class AgentHandler(BaseHTTPRequestHandler):
         if path != "/jobs":
             self._send(404, {"error": "not_found"})
             return
+        content_types = self.headers.get_all("Content-Type", [])
+        if len(content_types) != 1 or content_types[0].split(";", 1)[0].strip().lower() != "application/json":
+            self._send(415, {"error": "content_type_unsupported"})
+            return
         try:
             raw = self._read_body()
             request, digest = parse_remote_request(raw)
             job, created = self.server.store.enqueue(request, digest, to_dispatch_payload(request))
         except ProtocolError as exc:
             self._send(400, {"error": str(exc)})
+            return
+        except sqlite3.Error:
+            self._send(503, {"error": "storage_unavailable"})
             return
         except (ValueError, OSError) as exc:
             code = str(exc) if str(exc).isidentifier() else "request_invalid"
