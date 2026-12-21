@@ -8,6 +8,7 @@ import re
 import signal
 import sqlite3
 import ssl
+import stat
 import sys
 import threading
 import time
@@ -72,17 +73,30 @@ def validate_runtime_paths(db_path: str, cert_file: str, key_file: str, ca_file:
         raise RuntimeError("agent_must_run_as_root")
     for value, label in ((cert_file, "server_certificate"), (key_file, "server_private_key"), (ca_file, "client_ca")):
         path = Path(value)
-        info = path.stat()
-        if not path.is_file() or info.st_uid != 0 or info.st_mode & 0o022:
+        if path.is_symlink():
             raise RuntimeError(label + "_permissions_invalid")
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise RuntimeError(label + "_permissions_invalid")
+        for parent in path.parents:
+            parent_info = parent.stat()
+            if parent_info.st_uid != 0 or parent_info.st_mode & 0o022:
+                raise RuntimeError(label + "_parent_permissions_invalid")
     key_mode = Path(key_file).stat().st_mode & 0o777
     if key_mode & 0o077:
         raise RuntimeError("server_private_key_permissions_invalid")
     db_parent = Path(db_path).parent
-    db_parent.mkdir(parents=True, exist_ok=True)
+    db_parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = db_parent.stat()
-    if info.st_uid != 0 or info.st_mode & 0o022:
+    if info.st_uid != 0 or info.st_mode & 0o077:
         raise RuntimeError("database_directory_permissions_invalid")
+    db_file = Path(db_path)
+    if db_file.is_symlink():
+        raise RuntimeError("database_file_permissions_invalid")
+    if db_file.exists():
+        db_info = db_file.stat()
+        if not stat.S_ISREG(db_info.st_mode) or db_info.st_uid != 0 or db_info.st_mode & 0o077:
+            raise RuntimeError("database_file_permissions_invalid")
 
 
 class AgentHTTPServer(ThreadingHTTPServer):
@@ -280,10 +294,12 @@ def serve() -> int:
     key = os.environ.get("HIS_AGENT_KEY", DEFAULT_KEY)
     ca = os.environ.get("HIS_AGENT_CLIENT_CA", DEFAULT_CA)
     validate_runtime_paths(db_path, cert, key, ca)
+    os.umask(0o077)
     context = build_tls_context(ca, cert, key)
 
     from dispatch import dispatch
     store = JobStore(db_path)
+    os.chmod(db_path, 0o600)
     worker = JobWorker(store, dispatch)
     server = AgentHTTPServer((bind, port), AgentHandler)
     server.allowed_client_cns = allowed
