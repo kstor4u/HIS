@@ -54,3 +54,28 @@ Tests mock Proxmox command sequences and exercise local child processes for time
 - No remote execution permission.
 
 Do not install or invoke these probes as a service until the agent protocol, host permissions, installation ownership, firewall policy, and live pre-production behavior have been reviewed.
+
+
+## Fixed Docker application status probe
+
+`wrappers/docker_apps_status.py` is a development-only, read-only probe for the known Compose stacks in VM 103.
+
+It checks only these root-owned fixed Compose file paths and service names:
+
+| Stack | Compose services |
+|---|---|
+| Nextcloud | `nextcloud-db`, `nextcloud` |
+| Sync-in | `syncin-db`, `syncin` |
+| Immich | `immich-server`, `immich-machine-learning`, `immich-redis`, `immich-db` |
+| Home Assistant | `homeassistant` |
+| Jellyfin | `jellyfin` |
+| Collabora | `collabora` |
+| OnlyOffice | `onlyoffice` |
+
+For each known path it first checks whether the Compose file exists, then runs the fixed read-only command `docker compose -f <fixed-path> ps --all --format json` through QEMU Guest Agent. Missing Compose files are omitted, so disabled/uninstalled stacks are not reported as failed. Missing expected containers inside an existing stack are reported as `not_found`; stopped or unhealthy containers make the aggregate state degraded.
+
+No ARR stack is included: ARR is configured separately and its exact Compose project/service inventory has not yet been audited. No arbitrary project, path, service, guest command, or CLI argument is accepted.
+
+The probe returns only the allowlisted service names and normalized states. It discards container IDs, names, images, ports, IP addresses, environment variables, and logs. It has bounded command output/runtime and rejects unknown services, duplicate rows, unknown states, incomplete QGA responses, and truncated output.
+
+Tests use mocked QGA responses and fixtures. They do not prove the target Proxmox/QGA/Docker Compose versions produce the expected output. Validate on a disposable pre-production VM before considering installation. This probe is not connected to an agent or ProxUI.
