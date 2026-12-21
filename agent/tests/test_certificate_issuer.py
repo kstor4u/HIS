@@ -94,8 +94,8 @@ class CertificateIssuerTests(unittest.TestCase):
             ["openssl", "x509", "-in", str(host / "server.crt"), "-noout", "-ext", "subjectAltName"],
             check=True, capture_output=True, text=True,
         ).stdout
-        self.assertIn("CN = proxui-ci", subject)
-        self.assertIn("IP Address:10.20.30.40", san)
+        self.assertIn("CN=proxui-ci", subject.replace(" ", ""))
+        self.assertIn("IPAddress:10.20.30.40", san.replace(" ", ""))
 
     def test_rejects_public_ip_and_unsafe_client_cn(self):
         public_result = self.issue(server_ip="8.8.8.8", output=self.root / "public")
