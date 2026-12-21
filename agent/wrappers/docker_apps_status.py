@@ -46,6 +46,13 @@ STACKS = {
         "/opt/apps/onlyoffice/docker-compose.yml",
         ("onlyoffice",),
     ),
+    "arr": (
+        "/opt/apps/arr/docker-compose.yml",
+        ("prowlarr", "sonarr", "radarr"),
+    ),
+}
+OPTIONAL_SERVICES = {
+    "arr": ("qbittorrent", "gluetun"),
 }
 
 
@@ -134,7 +141,11 @@ def parse_guest_exec(raw: str, allowed_exitcodes: tuple[int, ...] = (0,)) -> tup
     return exitcode, output
 
 
-def parse_compose_ps(raw: str, expected_services: tuple[str, ...]) -> dict[str, dict[str, str]]:
+def parse_compose_ps(
+    raw: str,
+    expected_services: tuple[str, ...],
+    optional_services: tuple[str, ...] = (),
+) -> dict[str, dict[str, str]]:
     if len(raw.encode("utf-8")) > MAX_COMMAND_OUTPUT:
         raise ProbeError("compose_output_too_large")
     text = raw.strip()
@@ -157,6 +168,7 @@ def parse_compose_ps(raw: str, expected_services: tuple[str, ...]) -> dict[str, 
         raise ProbeError("compose_output_invalid")
 
     expected = set(expected_services)
+    allowed = expected | set(optional_services)
     components: dict[str, dict[str, str]] = {}
     for row in rows:
         if not isinstance(row, dict):
@@ -164,7 +176,7 @@ def parse_compose_ps(raw: str, expected_services: tuple[str, ...]) -> dict[str, 
         service = row.get("Service", row.get("service"))
         state_raw = row.get("State", row.get("state"))
         health_raw = row.get("Health", row.get("health", ""))
-        if service not in expected or service in components:
+        if service not in allowed or service in components:
             raise ProbeError("compose_service_unrecognized")
         if not isinstance(state_raw, str) or not isinstance(health_raw, str):
             raise ProbeError("compose_state_invalid")
@@ -231,8 +243,9 @@ def probe() -> dict:
         total_bytes += len(compose_output.encode("utf-8"))
         if total_bytes > MAX_TOTAL_OUTPUT:
             raise ProbeError("probe_total_output_too_large")
-        parsed = parse_compose_ps(compose_output, services)
+        parsed = parse_compose_ps(compose_output, services, OPTIONAL_SERVICES.get(stack_name, ()))
         all_components.extend(parsed[name] for name in services)
+        all_components.extend(parsed[name] for name in OPTIONAL_SERVICES.get(stack_name, ()) if name in parsed)
 
     if not present_stacks:
         state = "not_found"
