@@ -43,6 +43,17 @@ class DockerAppsStatusTests(unittest.TestCase):
         result = parse_compose_ps("", ("app", "db"))
         self.assertEqual([result[x]["state"] for x in ("app", "db")], ["not_found", "not_found"])
 
+    def test_optional_services_are_returned_only_when_present(self):
+        result = parse_compose_ps(
+            json.dumps([{"Service": "sonarr", "State": "running", "Health": ""}]),
+            ("prowlarr", "sonarr", "radarr"),
+            ("qbittorrent", "gluetun"),
+        )
+        self.assertEqual(result["sonarr"]["state"], "running")
+        self.assertEqual(result["prowlarr"]["state"], "not_found")
+        self.assertNotIn("qbittorrent", result)
+        self.assertNotIn("gluetun", result)
+
     def test_parser_rejects_unknown_services_duplicate_and_states(self):
         invalid = [
             json.dumps([{"Service": "other", "State": "running", "Health": ""}]),
