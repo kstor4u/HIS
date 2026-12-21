@@ -94,3 +94,7 @@ Tests use mocked QGA responses and fixtures. They do not prove the target Proxmo
 ## Fixed DNS status probe
 
 `wrappers/dns_status.py` checks CT 109 and, only while it is running, reads the fixed systemd unit state for `AdGuardHome`. It returns only a normalized service state; it does not call the AdGuard API or expose DNS queries, client addresses, rewrite rules, upstreams, credentials, or statistics. An inactive or failed unit is reported as degraded. This does not verify DNS resolution or filtering behavior.
+
+## Fixed mail status probe
+
+`wrappers/mail_status.py` checks CT 108 and the single fixed Compose service `mailserver` in `/opt/mail/docker-compose.yml`. It returns only a normalized container/health state and does not expose mailboxes, queue contents, addresses, configuration, credentials, or logs. A running container does not establish SMTP/IMAP reachability, DNS correctness, or mail deliverability.
