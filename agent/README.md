@@ -1,6 +1,6 @@
 # HIS host-agent groundwork
 
-**Status: development only. No agent service, listener, or remote execution is implemented.**
+**Status: development only. A source-level mTLS listener and read-only job API now exist, but no service is installed, enabled, exposed, or connected to ProxUI.**
 
 ## Fixed ProxUI status probe
 
