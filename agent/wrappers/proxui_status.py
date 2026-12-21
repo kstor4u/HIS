@@ -104,7 +104,7 @@ def probe() -> dict:
     compose = run_fixed([
         "/usr/sbin/pct", "exec", GUEST_ID, "--",
         "/usr/bin/docker", "compose", "-f",
-        "/opt/proxui/source/deployment/compose.yml",
+        "/opt/proxui/source/deployment/docker-compose.yml",
         "ps", "--format", "json",
     ])
     components = parse_compose_status(compose)
