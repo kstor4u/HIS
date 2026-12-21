@@ -9,6 +9,7 @@ import hashlib
 import json
 import sqlite3
 import uuid
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -81,9 +82,9 @@ def parse_remote_request(
     if skew > MAX_CLOCK_SKEW_SECONDS:
         raise ProtocolError("request_expired")
 
-    if request["serviceId"] not in REMOTE_SERVICES:
+    if not isinstance(request["serviceId"], str) or request["serviceId"] not in REMOTE_SERVICES:
         raise ProtocolError("service_not_allowed")
-    if request["operation"] not in REMOTE_OPERATIONS:
+    if not isinstance(request["operation"], str) or request["operation"] not in REMOTE_OPERATIONS:
         raise ProtocolError("operation_not_allowed")
 
     digest = hashlib.sha256(raw).hexdigest()
@@ -111,7 +112,7 @@ class ReplayLedger:
     def __init__(self, database_path: str | Path):
         self.database_path = str(database_path)
         Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
+        with closing(self._connect()) as connection:
             connection.execute(
                 """CREATE TABLE IF NOT EXISTS consumed_requests (
                     request_id TEXT PRIMARY KEY,
