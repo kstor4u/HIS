@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Local allowlisted dispatcher for read-only HIS probes; no remote listener."""
+from __future__ import annotations
+
+import json
+import os
+import selectors
+import signal
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+MAX_REQUEST_BYTES = 4096
+MAX_RESPONSE_BYTES = 16384
+PROCESS_TIMEOUT_SECONDS = 12
+WRAPPER_TIMEOUT_SECONDS = 8
+
+WRAPPERS = {
+    "proxui": "proxui_status.py",
+    "docker": "docker_vm_status.py",
+    "docker-engine": "docker_engine_status.py",
+    "docker-apps": "docker_apps_status.py",
+    "swag": "swag_status.py",
+    "monitor": "monitor_status.py",
+    "dns": "dns_status.py",
+    "mail": "mail_status.py",
+    "crowdsec": "crowdsec_status.py",
+    "node": "node_status.py",
+    "xmrig": "xmrig_status.py",
+    "ai": "ai_status.py",
+    "wireguard": "wireguard_status.py",
+}
+ALLOWED_STATES = {"running", "stopped", "degraded", "not_found", "unknown", "failed"}
+
+
+class DispatchError(Exception):
+    pass
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise DispatchError("duplicate_json_key")
+        result[key] = value
+    return result
+
+
+def parse_request(raw: bytes) -> dict[str, str | int]:
+    if not raw or len(raw) > MAX_REQUEST_BYTES:
+        raise DispatchError("request_size_invalid")
+    try:
+        request = json.loads(raw.decode("utf-8", errors="strict"), object_pairs_hook=_unique_object)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise DispatchError("request_json_invalid") from exc
+    if not isinstance(request, dict) or set(request) != {"schemaVersion", "requestId", "serviceId", "operation"}:
+        raise DispatchError("request_shape_invalid")
+    if type(request["schemaVersion"]) is not int or request["schemaVersion"] != 1:
+        raise DispatchError("schema_version_unsupported")
+    if not isinstance(request["requestId"], str):
+        raise DispatchError("request_id_invalid")
+    try:
+        uuid.UUID(request["requestId"])
+    except (ValueError, AttributeError) as exc:
+        raise DispatchError("request_id_invalid") from exc
+    if not isinstance(request["serviceId"], str) or request["serviceId"] not in WRAPPERS:
+        raise DispatchError("service_not_allowed")
+    if request["operation"] != "status":
+        raise DispatchError("operation_not_allowed")
+    return request
+
+
+def _run_wrapper(service_id: str) -> dict[str, Any]:
+    wrapper_path = Path(__file__).resolve().parent / "wrappers" / WRAPPERS[service_id]
+    if not wrapper_path.is_file():
+        raise DispatchError("wrapper_unavailable")
+    process = None
+    selector = selectors.DefaultSelector()
+    output = bytearray()
+    deadline = time.monotonic() + PROCESS_TIMEOUT_SECONDS
+    try:
+        process = subprocess.Popen(
+            [sys.executable, str(wrapper_path)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            shell=False,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "PYTHONUNBUFFERED": "1"},
+            close_fds=True,
+            start_new_session=True,
+        )
+        assert process.stdout is not None
+        os.set_blocking(process.stdout.fileno(), False)
+        selector.register(process.stdout, selectors.EVENT_READ)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not selector.select(remaining):
+                raise DispatchError("wrapper_timeout")
+            chunk = os.read(process.stdout.fileno(), min(2048, MAX_RESPONSE_BYTES + 1 - len(output)))
+            if not chunk:
+                break
+            output.extend(chunk)
+            if len(output) > MAX_RESPONSE_BYTES:
+                raise DispatchError("wrapper_output_too_large")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise DispatchError("wrapper_timeout")
+        try:
+            code = process.wait(timeout=remaining)
+        except subprocess.TimeoutExpired as exc:
+            raise DispatchError("wrapper_timeout") from exc
+        if code != 0:
+            raise DispatchError("wrapper_failed")
+        try:
+            result = json.loads(output.decode("utf-8", errors="strict"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise DispatchError("wrapper_response_invalid") from exc
+        _validate_result(result, service_id)
+        return result
+    except DispatchError:
+        raise
+    except OSError as exc:
+        raise DispatchError("wrapper_failed") from exc
+    finally:
+        selector.close()
+        if process is not None:
+            if process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            try:
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
+            if process.stdout is not None:
+                process.stdout.close()
+
+
+def _validate_result(result: Any, service_id: str) -> None:
+    required = {"schemaVersion", "serviceId", "operation", "guestId", "state", "components", "observedAt"}
+    if not isinstance(result, dict) or set(result) != required:
+        raise DispatchError("wrapper_response_shape_invalid")
+    if result["schemaVersion"] != 1 or result["serviceId"] != service_id or result["operation"] != "status":
+        raise DispatchError("wrapper_response_identity_invalid")
+    if type(result["guestId"]) is not int or result["guestId"] < 1:
+        raise DispatchError("wrapper_guest_id_invalid")
+    if result["state"] not in ALLOWED_STATES:
+        raise DispatchError("wrapper_state_invalid")
+    if not isinstance(result["components"], list) or len(result["components"]) > 16:
+        raise DispatchError("wrapper_components_invalid")
+    for component in result["components"]:
+        if not isinstance(component, dict) or set(component) != {"name", "state"}:
+            raise DispatchError("wrapper_component_invalid")
+        if not isinstance(component["name"], str) or not component["name"] or len(component["name"]) > 64:
+            raise DispatchError("wrapper_component_invalid")
+        if component["state"] not in ALLOWED_STATES:
+            raise DispatchError("wrapper_component_invalid")
+    if not isinstance(result["observedAt"], str) or len(result["observedAt"]) > 64:
+        raise DispatchError("wrapper_timestamp_invalid")
+
+
+def dispatch(raw: bytes) -> dict[str, Any]:
+    request = parse_request(raw)
+    result = _run_wrapper(str(request["serviceId"]))
+    return {"schemaVersion": 1, "requestId": request["requestId"], "result": result}
+
+
+def main() -> int:
+    raw = sys.stdin.buffer.read(MAX_REQUEST_BYTES + 1)
+    try:
+        response = dispatch(raw)
+    except DispatchError as exc:
+        print(json.dumps({"schemaVersion": 1, "error": str(exc)}, separators=(",", ":"), sort_keys=True))
+        return 1
+    print(json.dumps(response, separators=(",", ":"), sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
