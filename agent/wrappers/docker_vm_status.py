@@ -38,6 +38,7 @@ def run_fixed(argv: list[str]) -> str:
             shell=False,
             env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C"},
             close_fds=True,
+            start_new_session=True,
         )
         assert process.stdout is not None
         os.set_blocking(process.stdout.fileno(), False)
@@ -72,7 +73,11 @@ def run_fixed(argv: list[str]) -> str:
         selector.close()
         if process is not None:
             if process.poll() is None:
-                process.kill()
+                try:
+                    import signal
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
             try:
                 process.wait(timeout=1)
             except subprocess.TimeoutExpired:
