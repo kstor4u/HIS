@@ -93,13 +93,18 @@ class DockerAppsStatusTests(unittest.TestCase):
     def test_present_stack_uses_fixed_docker_compose_read_command(self, run_fixed_mock, guest_exec_mock):
         run_fixed_mock.return_value = "status: running"
         stack = STACKS["homeassistant"]
-        guest_exec_mock.side_effect = [
-            (0, ""),
-            (0, json.dumps([{"Service": "homeassistant", "State": "running", "Health": ""}])),
-        ]
+        guest_exec_mock.side_effect = (
+            [(1, "")] * 3
+            + [
+                (0, ""),
+                (0, json.dumps([{"Service": "homeassistant", "State": "running", "Health": ""}])),
+            ]
+            + [(1, "")] * 3
+        )
         result = probe()
         self.assertEqual(result["state"], "running")
-        self.assertEqual(guest_exec_mock.call_args_list[1].args, (
+        compose_call = guest_exec_mock.call_args_list[4]
+        self.assertEqual(compose_call.args, (
             "/usr/bin/docker", "compose", "-f", stack[0], "ps", "--all", "--format", "json"
         ))
 
