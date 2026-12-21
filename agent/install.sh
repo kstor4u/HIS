@@ -2,7 +2,6 @@
 set -euo pipefail
 
 AGENT_SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd -- "${AGENT_SOURCE_DIR}/.." && pwd)"
 DEST_DIR="/opt/his/agent"
 ETC_DIR="/etc/his-agent"
 TLS_DIR="${ETC_DIR}/tls"
@@ -48,6 +47,10 @@ find "${AGENT_SOURCE_DIR}/wrappers" -maxdepth 1 -type f -name '*.py' -print0 |
 install -o root -g root -m 0644 "${UNIT_SOURCE}" "${UNIT_DEST}"
 
 ENV_FILE="${ETC_DIR}/agent.env"
+if [[ -L "${ENV_FILE}" || ( -e "${ENV_FILE}" && ! -f "${ENV_FILE}" ) ]]; then
+  echo "Refusing to overwrite a non-regular or symbolic-link environment file: ${ENV_FILE}" >&2
+  exit 1
+fi
 if [[ ! -e "${ENV_FILE}" ]]; then
   umask 077
   cat > "${ENV_FILE}" <<'EOF'
