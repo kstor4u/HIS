@@ -14,18 +14,25 @@
 - Enforces its timeout and 16 KiB stdout cap while streaming output.
 - Requires all three expected Compose services (`backend`, `frontend`, `mongodb`) before reporting a healthy aggregate state.
 
-The probe deliberately does not call HIS `proxui_status`, which uses a nested `bash -lc`. A smaller standalone command path avoids loading the interactive HIS runtime.
+## Fixed Docker VM power-state probe
 
-## Fixed Docker VM status probe
+`wrappers/docker_vm_status.py` reports only the Proxmox power state of VM 103 using `qm status 103`. It does not inspect Docker or applications.
 
-`wrappers/docker_vm_status.py` reports only the Proxmox power state of VM 103.
+## Fixed Docker Engine status probe
 
-- Uses only `/usr/sbin/qm status 103`; no guest command, Docker socket, shell, or user input.
-- Returns only `running` or `stopped`; unknown output fails closed.
-- This is an infrastructure status, **not** a health check of Docker or the applications inside the VM.
-- Uses a five-second timeout and a 1 KiB streaming stdout cap.
+`wrappers/docker_engine_status.py` adds a narrow guest-level check:
 
-This narrow scope is intentional. A future application-health probe needs a separately reviewed, fixed QEMU guest-agent command and an explicit allowlist of container services.
+- First confirms VM 103 is running.
+- Calls QEMU Guest Agent with the single fixed guest command `/usr/bin/systemctl is-active docker`.
+- Parses the bounded JSON response from `qm guest exec`; requires completed execution, an untruncated result, an expected exit code, and an exact allowlisted service state.
+- The guest command runs with the guest-agent's privileges (normally root), so this is deliberately restricted to a read-only systemd status query. No command, unit name, or argument can be supplied by a caller.
+- Reports Docker Engine active/inactive only. It does **not** claim individual containers or applications are healthy.
+
+Proxmox documents `qm guest exec` as a QEMU Guest Agent command, with synchronous execution and a configurable timeout. Actual QGA availability, command path, response shape, and permissions still need validation on the target host/VM.
+
+## Shared execution safeguards
+
+The probes use fixed argument arrays, no shell, a minimal environment, bounded stdout and runtime, and kill their child process group if the timeout or output limit is reached. Each wrapper has a closed target ID and rejects command-line arguments.
 
 ## Tests
 
@@ -35,7 +42,7 @@ Run from the repository root:
 python3 -m unittest discover -s agent/tests -v
 ```
 
-Tests exercise mocked Proxmox command sequences and local child processes for timeout/output limits. They do not contact Proxmox and do not prove compatibility with a live host. The `pct`/ `qm` paths and Docker Compose JSON output format still require validation on target versions.
+Tests mock Proxmox command sequences and exercise local child processes for timeout/output limits. They do not contact Proxmox and do not prove compatibility with a live host. The `pct`/`qm` paths, QGA behavior, and Docker Compose JSON output format still require validation on target versions.
 
 ## Not implemented
 
