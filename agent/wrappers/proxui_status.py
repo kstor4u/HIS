@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Fixed, read-only ProxUI status probe for the future HIS host agent.
+
+No arguments, environment-derived guest IDs, shell execution, or user input.
+Install root-owned on the Proxmox host; do not expose this script directly.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+GUEST_ID = "114"
+TIMEOUT_SECONDS = 8
+MAX_OUTPUT_BYTES = 16_384
+ALLOWED_COMPONENTS = {"backend", "frontend", "mongodb"}
+
+
+class ProbeError(Exception):
+    pass
+
+
+def run_fixed(argv: list[str]) -> str:
+    try:
+        result = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=TIMEOUT_SECONDS,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C"},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ProbeError("probe_command_failed") from exc
+
+    output = result.stdout[:MAX_OUTPUT_BYTES]
+    if len(result.stdout.encode("utf-8", errors="replace")) > MAX_OUTPUT_BYTES:
+        raise ProbeError("probe_output_too_large")
+    if result.returncode != 0:
+        raise ProbeError("probe_command_failed")
+    return output.strip()
+
+
+def normalize_state(value: str) -> str:
+    state = value.strip().lower()
+    if state in {"running", "up"} or state.startswith("up "):
+        return "running"
+    if state in {"exited", "stopped", "dead", "created"}:
+        return "stopped"
+    return "unknown"
+
+
+def parse_compose_status(raw: str) -> list[dict[str, str]]:
+    if not raw:
+        raise ProbeError("compose_status_empty")
+
+    try:
+        parsed = json.loads(raw)
+        rows = parsed if isinstance(parsed, list) else [parsed]
+    except json.JSONDecodeError:
+        try:
+            rows = [json.loads(line) for line in raw.splitlines() if line.strip()]
+        except json.JSONDecodeError as exc:
+            raise ProbeError("compose_status_invalid") from exc
+
+    components: dict[str, str] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ProbeError("compose_status_invalid")
+        name = row.get("Service") or row.get("service")
+        state = row.get("State") or row.get("state") or row.get("Status") or row.get("status")
+        if name in ALLOWED_COMPONENTS and isinstance(state, str):
+            components[name] = normalize_state(state)
+
+    if not components:
+        raise ProbeError("compose_components_missing")
+
+    return [
+        {"name": name, "state": components[name]}
+        for name in sorted(components)
+    ]
+
+
+def probe() -> dict:
+    status = run_fixed(["/usr/sbin/pct", "status", GUEST_ID])
+    if status != "status: running":
+        if status == "status: stopped":
+            return {
+                "schemaVersion": 1,
+                "serviceId": "proxui",
+                "operation": "status",
+                "guestId": 114,
+                "state": "stopped",
+                "components": [],
+                "observedAt": datetime.now(timezone.utc).isoformat(),
+            }
+        raise ProbeError("guest_status_unrecognized")
+
+    compose = run_fixed([
+        "/usr/sbin/pct", "exec", GUEST_ID, "--",
+        "/usr/bin/docker", "compose", "-f",
+        "/opt/proxui/source/deployment/compose.yml",
+        "ps", "--format", "json",
+    ])
+    components = parse_compose_status(compose)
+    states = {component["state"] for component in components}
+    overall = "running" if states == {"running"} else "degraded"
+    return {
+        "schemaVersion": 1,
+        "serviceId": "proxui",
+        "operation": "status",
+        "guestId": 114,
+        "state": overall,
+        "components": components,
+        "observedAt": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def main() -> int:
+    if len(sys.argv) != 1:
+        print("arguments_not_supported", file=sys.stderr)
+        return 2
+    try:
+        result = probe()
+    except ProbeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(json.dumps(result, separators=(",", ":"), sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
