@@ -1,6 +1,6 @@
 # HIS host-agent groundwork
 
-**Status: development only. No agent service, listener, or remote execution is implemented.**
+**Status: development only. A source-level mTLS listener and read-only job API now exist, but no service is installed, enabled, exposed, or connected to ProxUI.**
 
 ## Fixed ProxUI status probe
 
@@ -140,3 +140,40 @@ This is a service-state check only. It does not prove that UDP is reachable, tha
 The dispatcher maps each service ID to one fixed wrapper filename. It never accepts a path, executable, shell fragment, guest ID, or positional argument from the request. It starts the selected wrapper with the current Python interpreter, `shell=False`, a minimal environment, a timeout, and bounded output; then validates the wrapper's response before returning it with the request ID for correlation.
 
 This is not a network service and does not implement authentication, mTLS, replay protection, durable jobs, rate limiting, or remote access. The dispatcher and wrapper directory must be installed as root-owned, non-writable files before any privileged use. It is not yet approved for production or service installation.
+
+
+## Remote protocol foundation (not a network service)
+
+`protocol.py` is the first isolated implementation of the v1 remote-request contract. It currently:
+
+- accepts only bounded, strict JSON with protocol version 1 and exactly five fields;
+- requires a UUID request ID and timezone-aware timestamp within a 60-second clock-skew window;
+- accepts only the 13 existing read-only status probe IDs and operation `status`;
+- rejects duplicate JSON keys, unknown fields, unknown services/operations, malformed timestamps and oversized bodies;
+- hashes the exact request bytes and provides a SQLite replay ledger that classifies an identical request ID/body as duplicate and rejects reuse of the ID with a different body;
+- translates the validated request into the existing local dispatcher's narrower four-field input.
+
+The SQLite database and its parent directory must be owned by root and not writable by the ProxUI account. The caller must not dispatch a request classified as duplicate. The ledger is a primitive, not yet wired to an HTTP handler or durable job-result store.
+
+**Still not implemented:** TLS/mTLS listener, certificate provisioning/rotation, HTTP endpoints, job queue/results, rate limiting, service unit, installer, firewall rules, ProxUI client, or live-host validation. No remote access is enabled by this change.
+
+
+## mTLS API and durable status jobs (development implementation)
+
+`server.py` adds a TLS server that requires a trusted client certificate and then checks its certificate Common Name against the exact comma-separated `HIS_ALLOWED_CLIENT_CN` allowlist. TLS 1.2 is the minimum. The listener defaults to loopback (`127.0.0.1:9443`); remote binding must be an explicit deployment decision accompanied by firewall restrictions. It caps concurrent connections at 16, limits request reads to 10 seconds, and does not accept transfer-encoded request bodies.
+
+Endpoints (all require mTLS and an allowlisted client certificate; JSON is required for submissions):
+
+- `GET /health`: process health only.
+- `GET /capabilities`: fixed protocol version, status operation, and service allowlist.
+- `POST /jobs`: submit a bounded v1 status request; returns HTTP 202 and a job resource. An identical request retry returns the existing job, while reuse of its request ID with a different body is rejected.
+- `GET /jobs/<job-uuid>`: retrieve a job's queued/running/succeeded/failed state and, on success, its normalized status result.
+
+`job_store.py` uses SQLite transactions to atomically deduplicate and enqueue jobs, limits pending/running work to 128, retains completed records for seven days, and requeues interrupted read-only jobs after restart. A single worker invokes only the existing local `dispatch.py`. Failure responses deliberately omit exception text and command output.
+
+Before startup, the runtime requires root execution, root-owned certificate/CA files, a private server key, and a root-owned non-group/world-writable database directory. Environment variables configure bind address, port, paths, and exact permitted client certificate CNs. No default client CN is trusted.
+
+**Important boundary:** this is source code only. It is not installed, enabled, exposed through a firewall, or connected to ProxUI. Certificate issuance/rotation, systemd sandboxing, installer integration, rate limiting, operational monitoring, and live mTLS interoperability tests remain pending. The server must not be enabled until a separate deployment review and certificate provisioning procedure are completed.
+
+
+The API rejects non-ASCII or duplicate `Content-Length` values, caps active connections at 16, and keeps the worker alive through transient SQLite failures. Interrupted in-flight status jobs are requeued on restart; status probes are read-only and may be safely repeated.
