@@ -74,7 +74,7 @@ It checks only these root-owned fixed Compose file paths and service names:
 
 For each known path it first checks whether the Compose file exists, then runs the fixed read-only command `docker compose -f <fixed-path> ps --all --format json` through QEMU Guest Agent. Missing Compose files are omitted, so disabled/uninstalled stacks are not reported as failed. Missing expected containers inside an existing stack are reported as `not_found`; stopped or unhealthy containers make the aggregate state degraded.
 
-No ARR stack is included: ARR is configured separately and its exact Compose project/service inventory has not yet been audited. No arbitrary project, path, service, guest command, or CLI argument is accepted.
+ARR is included with required services `prowlarr`, `sonarr`, `radarr` and optional services `qbittorrent`, `gluetun`; optional services are returned only when present in the Compose status output. No arbitrary project, path, service, guest command, or CLI argument is accepted.
 
 The probe returns only the allowlisted service names and normalized states. It discards container IDs, names, images, ports, IP addresses, environment variables, and logs. It has bounded command output/runtime and rejects unknown services, duplicate rows, unknown states, incomplete QGA responses, and truncated output.
 
