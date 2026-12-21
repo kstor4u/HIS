@@ -174,3 +174,6 @@ Endpoints (all require mTLS and an allowlisted client certificate; JSON is requi
 Before startup, the runtime requires root execution, root-owned certificate/CA files, a private server key, and a root-owned non-group/world-writable database directory. Environment variables configure bind address, port, paths, and exact permitted client certificate CNs. No default client CN is trusted.
 
 **Important boundary:** this is source code only. It is not installed, enabled, exposed through a firewall, or connected to ProxUI. Certificate issuance/rotation, systemd sandboxing, installer integration, rate limiting, operational monitoring, and live mTLS interoperability tests remain pending. The server must not be enabled until a separate deployment review and certificate provisioning procedure are completed.
+
+
+The API rejects non-ASCII or duplicate `Content-Length` values, caps active connections at 16, and keeps the worker alive through transient SQLite failures. Interrupted in-flight status jobs are requeued on restart; status probes are read-only and may be safely repeated.
