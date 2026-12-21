@@ -46,3 +46,13 @@ jobs:
             [[ -z "$entry" || "$entry" == \#* ]] && continue
             [[ -f "$entry" ]] || { echo "Missing MANIFEST entry: $entry" >&2; exit 1; }
           done < MANIFEST
+      - name: Build the monolith and check the split round-trip
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./build.sh > "${RUNNER_TEMP}/homelab-monolith.sh"
+          bash -n "${RUNNER_TEMP}/homelab-monolith.sh"
+          grep -m1 '^SCRIPT_VERSION=' "${RUNNER_TEMP}/homelab-monolith.sh"
+          # split-modules.py exits non-zero unless re-building the modules gives
+          # the monolith back byte for byte.
+          python3 -I dev/split-modules.py split "${RUNNER_TEMP}/homelab-monolith.sh" "${RUNNER_TEMP}/modular"
