@@ -57,9 +57,10 @@ class DispatcherTests(unittest.TestCase):
             "guestId": 101, "state": "running", "components": [],
             "observedAt": "2026-12-21T00:00:00+00:00",
         }
+        raw = request()
         with patch.object(dispatch, "_run_wrapper", return_value=expected):
-            response = dispatch.dispatch(request())
-        self.assertEqual(response["requestId"], json.loads(request())["requestId"])
+            response = dispatch.dispatch(raw)
+        self.assertEqual(response["requestId"], json.loads(raw)["requestId"])
         self.assertEqual(response["result"], expected)
 
     def test_rejects_wrong_wrapper_identity(self):
