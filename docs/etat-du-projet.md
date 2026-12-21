@@ -1,3 +1,5 @@
+> **Note (21 déc 2026) : ce document est une ancienne copie** (v2.61.0, 22 nov 2026). Le script est maintenant en 2.66.0 et l'état à jour (versions, pièges, problèmes ouverts) est tenu dans le projet Claude « Homelab » (`homelab-etat.md`). Depuis la 2.61.0 : applis web (2.62.0), données Docker sur 2e disque (2.63.0), Authelia et cartes Headway (2.64.0), section `sous_domaines` (2.65.0), HugePages/XMRig (2.65.x), ProxUI (CT 114) et agent mTLS (2.66.0). Voir aussi `docs/proxui.md` et `agent/README.md`.
+
 # Homelab Proxmox : état du projet (Proxmox v2.61.0 + serveur de sauvegarde N54L v2.0.0, 22 nov 2026)
 
 ## Ce qu'est ce projet

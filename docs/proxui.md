@@ -15,7 +15,7 @@ Dans le fichier de réponses HIS :
 
 Le déploiement crée le CT LXC non privilégié 114 (2 vCPU, 4 Gio RAM, 24 Gio disque),
 installe Docker Compose et déploie la stack ProxUI depuis le dépôt
-`kstor4u/ProxOS`. Le CT utilise `nesting=1`, sans montage du socket Docker de
+`kstor4u/ProxUI`. Le CT utilise `nesting=1`, sans montage du socket Docker de
 l'hôte et sans privilèges root sur Proxmox.
 
 L'accès est prévu via `https://proxui.<DOMAIN>`, derrière le CT SWAG. Il faut
