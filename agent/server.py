@@ -11,7 +11,6 @@ import sys
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
@@ -20,7 +19,6 @@ from urllib.parse import urlsplit
 from protocol import (
     MAX_REQUEST_BYTES,
     ProtocolError,
-    ReplayLedger,
     parse_remote_request,
     to_dispatch_payload,
 )
@@ -94,6 +92,10 @@ class AgentHTTPServer(ThreadingHTTPServer):
 class AgentHandler(BaseHTTPRequestHandler):
     server_version = "HIS-Agent"
     sys_version = ""
+
+    def setup(self) -> None:
+        super().setup()
+        self.connection.settimeout(10)
 
     def log_message(self, fmt: str, *args: Any) -> None:
         # Never log request bodies, query strings, client addresses, or headers.
