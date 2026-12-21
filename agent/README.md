@@ -104,3 +104,10 @@ Tests use mocked QGA responses and fixtures. They do not prove the target Proxmo
 `wrappers/crowdsec_status.py` checks the optional CrowdSec container in SWAG CT 101. CrowdSec is deployed as a Docker Compose override with the fixed container name `crowdsec`; the probe checks only whether that exact container exists and its Docker state. If SWAG is stopped, it does not enter the guest. If CrowdSec is not installed, it reports `not_found`.
 
 It deliberately does not call `crowdsec_status` or `cscli`: the HIS diagnostic prints decisions and recent alerts (including potentially sensitive IP/security details) and masks command failures with `|| true`. The probe returns no bouncer names, decisions, alert data, IPs, metrics, configuration, or logs. A running CrowdSec container does not prove that the local API, acquisition pipeline, or SWAG bouncer is healthy.
+
+
+## Fixed NODE stack status probe
+
+`wrappers/node_status.py` checks CT 107 and the fixed Compose file `/opt/node/docker-compose.yml`. Its closed service set is `mongo` and `node`; both are required for an aggregate `running` state. Missing required services are reported as `not_found`, while stopped or unhealthy containers make the stack degraded. It returns only normalized component states, not container metadata, database details, application content, or logs.
+
+This is a container/process-level check only. It does not call the Node application's HTTP health endpoint or verify MongoDB queries, and it does not prove that the deployed application code is functional. Tests are mocked and require live pre-production validation.
