@@ -34,7 +34,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s agent/tests -v
-      - name: Validate systemd unit syntax\n        shell: bash\n        run: systemd-analyze verify agent/systemd/his-agent.service\n      - name: Validate MANIFEST entries
+      - name: Validate systemd unit syntax
+        shell: bash
+        run: systemd-analyze verify agent/systemd/his-agent.service
+      - name: Validate MANIFEST entries
         shell: bash
         run: |
           set -euo pipefail
