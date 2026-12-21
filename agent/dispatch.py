@@ -16,6 +16,7 @@ from typing import Any
 MAX_REQUEST_BYTES = 4096
 MAX_RESPONSE_BYTES = 16384
 PROCESS_TIMEOUT_SECONDS = 12
+SERVICE_TIMEOUT_SECONDS = {"docker-apps": 70}
 
 WRAPPERS = {
     "proxui": "proxui_status.py",
@@ -79,7 +80,7 @@ def _run_wrapper(service_id: str) -> dict[str, Any]:
     process = None
     selector = selectors.DefaultSelector()
     output = bytearray()
-    deadline = time.monotonic() + PROCESS_TIMEOUT_SECONDS
+    deadline = time.monotonic() + SERVICE_TIMEOUT_SECONDS.get(service_id, PROCESS_TIMEOUT_SECONDS)
     try:
         process = subprocess.Popen(
             [sys.executable, str(wrapper_path)],
