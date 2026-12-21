@@ -11,7 +11,8 @@
 - Does not source `install.sh`, `MANIFEST`, `main.sh`, or any HIS module.
 - Does not accept command-line arguments.
 - Does not return raw command output, IP addresses, domains, environment variables, or logs.
-- Has a per-command timeout, output-size check, closed component-name allowlist, and explicit failure exit.
+- Enforces its timeout and 16 KiB stdout cap while streaming output; it does not capture an unbounded subprocess result before checking its size.
+- Requires all three expected Compose services (`backend`, `frontend`, `mongodb`) to be present before reporting a healthy aggregate state.
 - Returns a small JSON status document on stdout; diagnostics are fixed error codes on stderr.
 
 This deliberately does not call HIS `proxui_status`: that function runs a nested `bash -lc` and loads its behavior through the normal HIS runtime. For this read-only operation, a smaller standalone probe avoids sourcing the interactive dispatcher or inheriting HIS configuration. The probe must be reviewed on the actual Proxmox host before any use.
@@ -24,7 +25,7 @@ Run from the repository root:
 python3 -m unittest discover -s agent/tests -v
 ```
 
-Tests mock all host commands; they do not contact Proxmox and do not prove compatibility with a live host.
+Tests mock the Proxmox command sequence and exercise the bounded subprocess runner with local Python child processes. They do not contact Proxmox and do not prove compatibility with a live host. The `pct` path and Docker Compose JSON output format still require validation on the target Proxmox/CT versions.
 
 ## Not implemented
 
