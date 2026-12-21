@@ -56,7 +56,6 @@ Tests mock Proxmox command sequences and exercise local child processes for time
 - No systemd unit or installer.
 - No request/job endpoint, anti-replay store, or queue.
 - No access from ProxUI.
-- No CrowdSec or other service wrapper.
 - No remote execution permission.
 
 Do not install or invoke these probes as a service until the agent protocol, host permissions, installation ownership, firewall policy, and live pre-production behavior have been reviewed.
@@ -98,3 +97,10 @@ Tests use mocked QGA responses and fixtures. They do not prove the target Proxmo
 ## Fixed mail status probe
 
 `wrappers/mail_status.py` checks CT 108 and the single fixed Compose service `mailserver` in `/opt/mail/docker-compose.yml`. It returns only a normalized container/health state and does not expose mailboxes, queue contents, addresses, configuration, credentials, or logs. A running container does not establish SMTP/IMAP reachability, DNS correctness, or mail deliverability.
+
+
+## Fixed CrowdSec status probe
+
+`wrappers/crowdsec_status.py` checks the optional CrowdSec container in SWAG CT 101. CrowdSec is deployed as a Docker Compose override with the fixed container name `crowdsec`; the probe checks only whether that exact container exists and its Docker state. If SWAG is stopped, it does not enter the guest. If CrowdSec is not installed, it reports `not_found`.
+
+It deliberately does not call `crowdsec_status` or `cscli`: the HIS diagnostic prints decisions and recent alerts (including potentially sensitive IP/security details) and masks command failures with `|| true`. The probe returns no bouncer names, decisions, alert data, IPs, metrics, configuration, or logs. A running CrowdSec container does not prove that the local API, acquisition pipeline, or SWAG bouncer is healthy.
