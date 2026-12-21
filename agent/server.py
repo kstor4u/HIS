@@ -57,6 +57,28 @@ def _client_common_names(certificate: dict[str, Any]) -> set[str]:
     return names
 
 
+CLIENT_URI_PREFIX = "urn:proxui:instance:"
+
+
+def _client_uri_names(certificate: dict[str, Any]) -> set[str]:
+    names: set[str] = set()
+    for kind, value in certificate.get("subjectAltName", ()):
+        if kind == "URI" and isinstance(value, str):
+            names.add(value)
+    return names
+
+
+def client_identity_allowed(certificate: dict[str, Any], allowed_common_names: set[str]) -> bool:
+    """A client is accepted only if its CN is allowlisted AND its certificate
+    carries the matching ``urn:proxui:instance:<CN>`` URI SAN issued by
+    ``certificates/issue.sh``. A CN alone is not an identity."""
+    uris = _client_uri_names(certificate)
+    return any(
+        CLIENT_URI_PREFIX + common_name in uris
+        for common_name in _client_common_names(certificate) & allowed_common_names
+    )
+
+
 def build_tls_context(ca_file: str, cert_file: str, key_file: str) -> ssl.SSLContext:
     """Create a server TLS context that requires a client certificate."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -161,8 +183,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             certificate = self.connection.getpeercert()
         except (AttributeError, ssl.SSLError):
             return False
-        allowed = self.server.allowed_client_cns
-        return bool(_client_common_names(certificate) & allowed)
+        return client_identity_allowed(certificate, self.server.allowed_client_cns)
 
     def _path(self) -> str:
         parsed = urlsplit(self.path)
@@ -275,14 +296,22 @@ class JobWorker(threading.Thread):
                 continue
             try:
                 result = self.dispatch_fn(job["dispatch_payload"].encode("utf-8"))
-                self.store.complete(job["job_id"], result=result)
             except Exception:
                 # Do not persist exception text, paths, command output, or secrets.
-                try:
-                    self.store.complete(job["job_id"], error="status_probe_failed")
-                except sqlite3.Error:
-                    # The job remains running and is safely requeued on restart.
-                    self.stopping.wait(1)
+                self._complete_with_retry(job["job_id"], error="status_probe_failed")
+            else:
+                self._complete_with_retry(job["job_id"], result=result)
+
+    def _complete_with_retry(self, job_id: str, **outcome: Any) -> None:
+        """Retry a few times; a job that still cannot be completed is requeued
+        by JobStore.claim_next once it has been 'running' for too long."""
+        for _ in range(3):
+            try:
+                self.store.complete(job_id, **outcome)
+                return
+            except sqlite3.Error:
+                if self.stopping.wait(1):
+                    return
 
     def stop(self) -> None:
         self.stopping.set()

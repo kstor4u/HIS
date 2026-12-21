@@ -5,12 +5,15 @@ import json
 import sqlite3
 import uuid
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 MAX_QUEUED_JOBS = 128
 JOB_RETENTION_SECONDS = 7 * 24 * 60 * 60
+# The worker is single-threaded and the slowest probe is bounded to 70 s, so a job
+# still 'running' after this long was abandoned (e.g. complete() kept failing).
+STALE_RUNNING_SECONDS = 300
 
 
 class JobStoreError(ValueError):
@@ -108,6 +111,12 @@ class JobStore:
     def claim_next(self) -> dict[str, str] | None:
         with closing(self._connect()) as connection:
             connection.execute("BEGIN IMMEDIATE")
+            current = datetime.now(timezone.utc)
+            stale_before = (current - timedelta(seconds=STALE_RUNNING_SECONDS)).isoformat()
+            connection.execute(
+                "UPDATE jobs SET status='queued', updated_at=? WHERE status='running' AND updated_at < ?",
+                (current.isoformat(), stale_before),
+            )
             row = connection.execute(
                 "SELECT job_id, dispatch_payload FROM jobs WHERE status='queued' ORDER BY created_at LIMIT 1"
             ).fetchone()

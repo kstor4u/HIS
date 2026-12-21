@@ -56,7 +56,7 @@ install -o root -g root -m 0644 issued-his-agent/proxmox-host/client-ca.crt /etc
 ```
 
 Edit `/etc/his-agent/agent.env`:
-- `HIS_ALLOWED_CLIENT_CN=proxui-production` (must match the client certificate CN exactly);
+- `HIS_ALLOWED_CLIENT_CN=proxui-production` (must match the client certificate CN exactly, and the certificate must carry the URI SAN `urn:proxui:instance:<CN>` that `issue.sh` adds; certificates issued without it are refused);
 - keep `HIS_AGENT_BIND=127.0.0.1` until the firewall is prepared;
 - when ready for the ProxUI CT, set `HIS_AGENT_BIND` to the intended private host IPv4 address.
 

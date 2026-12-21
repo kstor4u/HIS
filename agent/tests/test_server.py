@@ -120,6 +120,18 @@ class TLSHelpersTests(unittest.TestCase):
         cert = {"subject": ((("commonName", "proxui-production"),),)}
         self.assertEqual(_client_common_names(cert), {"proxui-production"})
 
+    def test_client_identity_requires_matching_uri_san(self):
+        from server import client_identity_allowed
+        subject = ((("commonName", "proxui-production"),),)
+        good = {"subject": subject, "subjectAltName": (("URI", "urn:proxui:instance:proxui-production"),)}
+        other = {"subject": subject, "subjectAltName": (("URI", "urn:proxui:instance:someone-else"),)}
+        none = {"subject": subject}
+        allowed = {"proxui-production"}
+        self.assertTrue(client_identity_allowed(good, allowed))
+        self.assertFalse(client_identity_allowed(other, allowed))
+        self.assertFalse(client_identity_allowed(none, allowed))
+        self.assertFalse(client_identity_allowed(good, {"another-cn"}))
+
     def test_tls_context_requires_client_cert_and_tls12(self):
         with tempfile.TemporaryDirectory() as directory:
             ca = Path(directory) / "ca.pem"

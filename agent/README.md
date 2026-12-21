@@ -160,7 +160,7 @@ The SQLite database and its parent directory must be owned by root and not writa
 
 ## mTLS API and durable status jobs (development implementation)
 
-`server.py` adds a TLS server that requires a trusted client certificate and then checks its certificate Common Name against the exact comma-separated `HIS_ALLOWED_CLIENT_CN` allowlist. TLS 1.2 is the minimum. The listener defaults to loopback (`127.0.0.1:9443`); remote binding must be an explicit deployment decision accompanied by firewall restrictions. It caps concurrent connections at 16, limits request reads to 10 seconds, and does not accept transfer-encoded request bodies.
+`server.py` adds a TLS server that requires a trusted client certificate and then checks its certificate Common Name against the exact comma-separated `HIS_ALLOWED_CLIENT_CN` allowlist. The certificate must also carry the URI SAN `urn:proxui:instance:<CN>` issued by `certificates/issue.sh`; a matching CN without that SAN is refused. Jobs left `running` for more than five minutes (for example after repeated storage errors) are requeued. TLS 1.2 is the minimum. The listener defaults to loopback (`127.0.0.1:9443`); remote binding must be an explicit deployment decision accompanied by firewall restrictions. It caps concurrent connections at 16, limits request reads to 10 seconds, and does not accept transfer-encoded request bodies.
 
 Endpoints (all require mTLS and an allowlisted client certificate; JSON is required for submissions):
 

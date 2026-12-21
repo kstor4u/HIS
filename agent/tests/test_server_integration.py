@@ -52,6 +52,7 @@ class MTLSAgentIntegrationTests(unittest.TestCase):
         )
         cls.client_context = cls._client_context("client")
         cls.unauthorized_context = cls._client_context("unauthorized")
+        cls.nosan_context = cls._client_context("nosan")
 
     @classmethod
     def tearDownClass(cls):
@@ -101,7 +102,12 @@ class MTLSAgentIntegrationTests(unittest.TestCase):
             "-days", "2", "-sha256", "-extfile", str(server_ext),
         )
 
-        for cn, stem in (("proxui-test", "client"), ("not-allowlisted", "unauthorized")):
+        for cn, stem, san in (
+            ("proxui-test", "client", "subjectAltName=URI:urn:proxui:instance:proxui-test\n"),
+            ("not-allowlisted", "unauthorized", "subjectAltName=URI:urn:proxui:instance:not-allowlisted\n"),
+            # Same CN as the allowlisted client but no URI SAN: must be refused.
+            ("proxui-test", "nosan", ""),
+        ):
             key = cls.directory / (stem + ".key")
             csr = cls.directory / (stem + ".csr")
             cert = cls.directory / (stem + ".crt")
@@ -114,7 +120,7 @@ class MTLSAgentIntegrationTests(unittest.TestCase):
             ext.write_text(
                 "basicConstraints=critical,CA:FALSE\n"
                 "keyUsage=critical,digitalSignature,keyEncipherment\n"
-                "extendedKeyUsage=clientAuth\n",
+                "extendedKeyUsage=clientAuth\n" + san,
                 encoding="utf-8",
             )
             cls._run_openssl(
@@ -186,6 +192,11 @@ class MTLSAgentIntegrationTests(unittest.TestCase):
             "/health",
             context=self.unauthorized_context,
         )
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"], "client_certificate_not_allowed")
+
+    def test_rejects_allowlisted_common_name_without_matching_uri_san(self):
+        status, payload = self.request("GET", "/health", context=self.nosan_context)
         self.assertEqual(status, 403)
         self.assertEqual(payload["error"], "client_certificate_not_allowed")
 
