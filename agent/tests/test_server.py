@@ -16,14 +16,11 @@ from protocol import parse_remote_request
 from server import AgentHandler, JobWorker, _client_common_names, build_tls_context
 
 
-NOW = datetime.now(timezone.utc)
-
-
 def request_body(**overrides):
     value = {
         "protocolVersion": 1,
         "requestId": str(uuid.uuid4()),
-        "issuedAt": NOW.isoformat(),
+        "issuedAt": datetime.now(timezone.utc).isoformat(),
         "serviceId": "swag",
         "operation": "status",
     }
