@@ -200,6 +200,7 @@ class MTLSAgentIntegrationTests(unittest.TestCase):
         try:
             with self.assertRaises((ssl.SSLError, OSError, http.client.HTTPException)):
                 connection.request("GET", "/health")
+                connection.getresponse()
         finally:
             connection.close()
 
