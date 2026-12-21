@@ -110,7 +110,7 @@ class DockerAppsStatusTests(unittest.TestCase):
                 (0, ""),
                 (0, json.dumps([{"Service": "homeassistant", "State": "running", "Health": ""}])),
             ]
-            + [(1, "")] * 3
+            + [(1, "")] * 4
         )
         result = probe()
         self.assertEqual(result["state"], "running")
