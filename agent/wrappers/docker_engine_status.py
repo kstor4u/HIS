@@ -95,7 +95,7 @@ def parse_guest_exec(raw: str) -> str:
         raise ProbeError("guest_exec_response_invalid")
     if result.get("exited") not in (1, True):
         raise ProbeError("guest_exec_not_completed")
-    if result.get("out-truncated") not in (0, False, None):
+    if result.get("out-truncated") not in (0, False):
         raise ProbeError("guest_exec_output_truncated")
     if result.get("exitcode") not in (0, 3):
         raise ProbeError("guest_command_failed")
