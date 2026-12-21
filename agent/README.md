@@ -90,3 +90,7 @@ Tests use mocked QGA responses and fixtures. They do not prove the target Proxmo
 ## Fixed MONITOR status probe
 
 `wrappers/monitor_status.py` checks CT 110 and queries only the fixed Compose file `/opt/monitor/docker-compose.yml`. Its closed service allowlist is `uptime-kuma`, `ntfy`, and `homepage`; only services actually returned by Compose are reported because these stacks are independently optional. It normalizes container and health states and discards all container metadata and logs. A running aggregate means all reported services are running; an empty Compose result is `not_found`. This is a process-level observation, not an application-level availability check.
+
+## Fixed DNS status probe
+
+`wrappers/dns_status.py` checks CT 109 and, only while it is running, reads the fixed systemd unit state for `AdGuardHome`. It returns only a normalized service state; it does not call the AdGuard API or expose DNS queries, client addresses, rewrite rules, upstreams, credentials, or statistics. An inactive or failed unit is reported as degraded. This does not verify DNS resolution or filtering behavior.
