@@ -14,7 +14,13 @@
 - Enforces its timeout and 16 KiB stdout cap while streaming output.
 - Requires all three expected Compose services (`backend`, `frontend`, `mongodb`) before reporting a healthy aggregate state.
 
-## Fixed SWAG status probe\n\n`wrappers/swag_status.py` checks CT 101 and, only when it is running, inspects the fixed Docker container `swag` using `docker inspect --format {{.State.Status}}`. It returns only a normalized state; it does not expose Nginx configuration, certificates, domains, IPs, logs, or container metadata. The probe fails closed on unknown states and has no caller-controlled arguments.\n\nThis confirms only the container process state, not certificate validity, reverse-proxy correctness, or external reachability.\n\n## Fixed Docker VM power-state probe
+## Fixed SWAG status probe
+
+`wrappers/swag_status.py` checks CT 101 and, only when it is running, inspects the fixed Docker container `swag` using `docker inspect --format {{.State.Status}}`. It returns only a normalized state; it does not expose Nginx configuration, certificates, domains, IPs, logs, or container metadata. The probe fails closed on unknown states and has no caller-controlled arguments.
+
+This confirms only the container process state, not certificate validity, reverse-proxy correctness, or external reachability.
+
+## Fixed Docker VM power-state probe
 
 `wrappers/docker_vm_status.py` reports only the Proxmox power state of VM 103 using `qm status 103`. It does not inspect Docker or applications.
 
@@ -79,4 +85,8 @@ ARR is included with required services `prowlarr`, `sonarr`, `radarr` and option
 The probe returns only the allowlisted service names and normalized states. It discards container IDs, names, images, ports, IP addresses, environment variables, and logs. It has bounded command output/runtime and rejects unknown services, duplicate rows, unknown states, incomplete QGA responses, and truncated output.
 
 Tests use mocked QGA responses and fixtures. They do not prove the target Proxmox/QGA/Docker Compose versions produce the expected output. Validate on a disposable pre-production VM before considering installation. This probe is not connected to an agent or ProxUI.
-\n\n## Fixed MONITOR status probe\n\n`wrappers/monitor_status.py` checks CT 110 and queries only the fixed Compose file `/opt/monitor/docker-compose.yml`. Its closed service allowlist is `uptime-kuma`, `ntfy`, and `homepage`; only services actually returned by Compose are reported because these stacks are independently optional. It normalizes container and health states and discards all container metadata and logs. A running aggregate means all reported services are running; an empty Compose result is `not_found`. This is a process-level observation, not an application-level availability check.\n
+
+
+## Fixed MONITOR status probe
+
+`wrappers/monitor_status.py` checks CT 110 and queries only the fixed Compose file `/opt/monitor/docker-compose.yml`. Its closed service allowlist is `uptime-kuma`, `ntfy`, and `homepage`; only services actually returned by Compose are reported because these stacks are independently optional. It normalizes container and health states and discards all container metadata and logs. A running aggregate means all reported services are running; an empty Compose result is `not_found`. This is a process-level observation, not an application-level availability check.
