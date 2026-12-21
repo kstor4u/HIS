@@ -164,7 +164,7 @@ class AgentHandler(BaseHTTPRequestHandler):
 
     def _read_body(self) -> bytes:
         lengths = self.headers.get_all("Content-Length", [])
-        if len(lengths) != 1 or not lengths[0].isdigit():
+        if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit():
             raise ValueError("content_length_invalid")
         if self.headers.get("Transfer-Encoding") is not None:
             raise ValueError("transfer_encoding_not_supported")
@@ -257,7 +257,11 @@ class JobWorker(threading.Thread):
 
     def run(self) -> None:
         while not self.stopping.is_set():
-            job = self.store.claim_next()
+            try:
+                job = self.store.claim_next()
+            except sqlite3.Error:
+                self.stopping.wait(1)
+                continue
             if job is None:
                 self.stopping.wait(0.25)
                 continue
@@ -266,7 +270,11 @@ class JobWorker(threading.Thread):
                 self.store.complete(job["job_id"], result=result)
             except Exception:
                 # Do not persist exception text, paths, command output, or secrets.
-                self.store.complete(job["job_id"], error="status_probe_failed")
+                try:
+                    self.store.complete(job["job_id"], error="status_probe_failed")
+                except sqlite3.Error:
+                    # The job remains running and is safely requeued on restart.
+                    self.stopping.wait(1)
 
     def stop(self) -> None:
         self.stopping.set()
