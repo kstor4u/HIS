@@ -87,6 +87,28 @@ def validate_runtime_paths(db_path: str, cert_file: str, key_file: str, ca_file:
 class AgentHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
+    request_queue_size = 16
+    max_connections = 16
+
+    def __init__(self, server_address: tuple[str, int], handler_class: type[BaseHTTPRequestHandler]):
+        self._connection_slots = threading.BoundedSemaphore(self.max_connections)
+        super().__init__(server_address, handler_class)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._connection_slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._connection_slots.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._connection_slots.release()
 
 
 class AgentHandler(BaseHTTPRequestHandler):
@@ -254,7 +276,7 @@ def serve() -> int:
     server = AgentHTTPServer((bind, port), AgentHandler)
     server.allowed_client_cns = allowed
     server.store = store
-    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
     worker.start()
     try:
         server.serve_forever(poll_interval=0.25)
