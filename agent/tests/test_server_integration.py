@@ -50,7 +50,7 @@ class MTLSAgentIntegrationTests(unittest.TestCase):
             str(cls.directory / "server.crt"),
             str(cls.directory / "server.key"),
         )
-        cls.client_context = cls._client_context("proxui-test")
+        cls.client_context = cls._client_context("client")
         cls.unauthorized_context = cls._client_context("not-allowlisted")
 
     @classmethod
