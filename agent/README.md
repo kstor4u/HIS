@@ -156,3 +156,21 @@ This is not a network service and does not implement authentication, mTLS, repla
 The SQLite database and its parent directory must be owned by root and not writable by the ProxUI account. The caller must not dispatch a request classified as duplicate. The ledger is a primitive, not yet wired to an HTTP handler or durable job-result store.
 
 **Still not implemented:** TLS/mTLS listener, certificate provisioning/rotation, HTTP endpoints, job queue/results, rate limiting, service unit, installer, firewall rules, ProxUI client, or live-host validation. No remote access is enabled by this change.
+
+
+## mTLS API and durable status jobs (development implementation)
+
+`server.py` adds a TLS server that requires a trusted client certificate and then checks its certificate Common Name against the exact comma-separated `HIS_ALLOWED_CLIENT_CN` allowlist. TLS 1.2 is the minimum. The listener defaults to loopback (`127.0.0.1:9443`); remote binding must be an explicit deployment decision accompanied by firewall restrictions.
+
+Endpoints (all require mTLS and an allowlisted client certificate):
+
+- `GET /health`: process health only.
+- `GET /capabilities`: fixed protocol version, status operation, and service allowlist.
+- `POST /jobs`: submit a bounded v1 status request; returns HTTP 202 and a job resource. An identical request retry returns the existing job, while reuse of its request ID with a different body is rejected.
+- `GET /jobs/<job-uuid>`: retrieve a job's queued/running/succeeded/failed state and, on success, its normalized status result.
+
+`job_store.py` uses SQLite transactions to atomically deduplicate and enqueue jobs, limits pending/running work to 128, retains completed records for seven days, and requeues interrupted read-only jobs after restart. A single worker invokes only the existing local `dispatch.py`. Failure responses deliberately omit exception text and command output.
+
+Before startup, the runtime requires root execution, root-owned certificate/CA files, a private server key, and a root-owned non-group/world-writable database directory. Environment variables configure bind address, port, paths, and exact permitted client certificate CNs. No default client CN is trusted.
+
+**Important boundary:** this is source code only. It is not installed, enabled, exposed through a firewall, or connected to ProxUI. Certificate issuance/rotation, systemd sandboxing, installer integration, rate limiting, operational monitoring, and live mTLS interoperability tests remain pending. The server must not be enabled until a separate deployment review and certificate provisioning procedure are completed.

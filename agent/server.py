@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""mTLS-only asynchronous HIS status API. Development implementation; not installed."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import signal
+import ssl
+import sys
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import urlsplit
+
+from protocol import (
+    MAX_REQUEST_BYTES,
+    ProtocolError,
+    ReplayLedger,
+    parse_remote_request,
+    to_dispatch_payload,
+)
+from job_store import JobStore
+
+DEFAULT_DB = "/var/lib/his-agent/jobs.sqlite3"
+DEFAULT_CERT = "/etc/his-agent/tls/server.crt"
+DEFAULT_KEY = "/etc/his-agent/tls/server.key"
+DEFAULT_CA = "/etc/his-agent/tls/client-ca.crt"
+MAX_RESPONSE_BYTES = 20 * 1024
+CAPABILITIES = {
+    "protocolVersion": 1,
+    "operations": ["status"],
+    "services": [
+        "proxui", "docker", "docker-engine", "docker-apps", "swag", "monitor",
+        "dns", "mail", "crowdsec", "node", "xmrig", "ai", "wireguard",
+    ],
+}
+
+
+def _json_bytes(value: Any) -> bytes:
+    raw = json.dumps(value, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise ValueError("response_too_large")
+    return raw
+
+
+def _client_common_names(certificate: dict[str, Any]) -> set[str]:
+    names: set[str] = set()
+    for rdn in certificate.get("subject", ()):
+        for key, value in rdn:
+            if key == "commonName" and isinstance(value, str):
+                names.add(value)
+    return names
+
+
+def build_tls_context(ca_file: str, cert_file: str, key_file: str) -> ssl.SSLContext:
+    """Create a server TLS context that requires a client certificate."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.load_verify_locations(cafile=ca_file)
+    context.load_cert_chain(certfile=cert_file, keyfile=key_file)
+    return context
+
+
+def validate_runtime_paths(db_path: str, cert_file: str, key_file: str, ca_file: str) -> None:
+    """Fail closed unless privileged runtime material is root-owned and private."""
+    if os.geteuid() != 0:
+        raise RuntimeError("agent_must_run_as_root")
+    for value, label in ((cert_file, "server_certificate"), (key_file, "server_private_key"), (ca_file, "client_ca")):
+        path = Path(value)
+        info = path.stat()
+        if not path.is_file() or info.st_uid != 0 or info.st_mode & 0o022:
+            raise RuntimeError(label + "_permissions_invalid")
+    key_mode = Path(key_file).stat().st_mode & 0o777
+    if key_mode & 0o077:
+        raise RuntimeError("server_private_key_permissions_invalid")
+    db_parent = Path(db_path).parent
+    db_parent.mkdir(parents=True, exist_ok=True)
+    info = db_parent.stat()
+    if info.st_uid != 0 or info.st_mode & 0o022:
+        raise RuntimeError("database_directory_permissions_invalid")
+
+
+class AgentHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False
+
+
+class AgentHandler(BaseHTTPRequestHandler):
+    server_version = "HIS-Agent"
+    sys_version = ""
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        # Never log request bodies, query strings, client addresses, or headers.
+        sys.stderr.write("his-agent: " + (fmt % args).split(" ")[0] + "\n")
+
+    def _send(self, status: int, payload: dict[str, Any]) -> None:
+        raw = _json_bytes(payload)
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _authorized_client(self) -> bool:
+        try:
+            certificate = self.connection.getpeercert()
+        except (AttributeError, ssl.SSLError):
+            return False
+        allowed = self.server.allowed_client_cns
+        return bool(_client_common_names(certificate) & allowed)
+
+    def _path(self) -> str:
+        parsed = urlsplit(self.path)
+        if parsed.query or parsed.fragment:
+            raise ValueError("query_not_allowed")
+        return parsed.path
+
+    def _read_body(self) -> bytes:
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or not lengths[0].isdigit():
+            raise ValueError("content_length_invalid")
+        if self.headers.get("Transfer-Encoding") is not None:
+            raise ValueError("transfer_encoding_not_supported")
+        size = int(lengths[0])
+        if size < 1 or size > MAX_REQUEST_BYTES:
+            raise ValueError("request_size_invalid")
+        body = self.rfile.read(size)
+        if len(body) != size:
+            raise ValueError("request_body_incomplete")
+        return body
+
+    def _authorize(self) -> bool:
+        if not self._authorized_client():
+            self._send(403, {"error": "client_certificate_not_allowed"})
+            return False
+        return True
+
+    def do_GET(self) -> None:
+        if not self._authorize():
+            return
+        try:
+            path = self._path()
+        except ValueError as exc:
+            self._send(400, {"error": str(exc)})
+            return
+        if path == "/health":
+            self._send(200, {"status": "ok", "protocolVersion": 1})
+            return
+        if path == "/capabilities":
+            self._send(200, CAPABILITIES)
+            return
+        match = re.fullmatch(r"/jobs/([0-9a-fA-F-]{36})", path)
+        if match:
+            try:
+                job_id = str(uuid.UUID(match.group(1)))
+            except ValueError:
+                self._send(404, {"error": "job_not_found"})
+                return
+            job = self.server.store.get(job_id)
+            if job is None:
+                self._send(404, {"error": "job_not_found"})
+            else:
+                self._send(200, job)
+            return
+        self._send(404, {"error": "not_found"})
+
+    def do_POST(self) -> None:
+        if not self._authorize():
+            return
+        try:
+            path = self._path()
+        except ValueError as exc:
+            self._send(400, {"error": str(exc)})
+            return
+        if path != "/jobs":
+            self._send(404, {"error": "not_found"})
+            return
+        try:
+            raw = self._read_body()
+            request, digest = parse_remote_request(raw)
+            job, created = self.server.store.enqueue(request, digest, to_dispatch_payload(request))
+        except ProtocolError as exc:
+            self._send(400, {"error": str(exc)})
+            return
+        except (ValueError, OSError) as exc:
+            code = str(exc) if str(exc).isidentifier() else "request_invalid"
+            status = 409 if code in {"request_id_reused", "queue_full"} else 400
+            self._send(status, {"error": code})
+            return
+        self._send(202 if created else 200, job)
+
+
+class JobWorker(threading.Thread):
+    def __init__(self, store: JobStore, dispatch_fn: Callable[[bytes], dict[str, Any]]):
+        super().__init__(name="his-agent-job-worker", daemon=True)
+        self.store = store
+        self.dispatch_fn = dispatch_fn
+        self.stopping = threading.Event()
+
+    def run(self) -> None:
+        while not self.stopping.is_set():
+            job = self.store.claim_next()
+            if job is None:
+                self.stopping.wait(0.25)
+                continue
+            try:
+                result = self.dispatch_fn(job["dispatch_payload"].encode("utf-8"))
+                self.store.complete(job["job_id"], result=result)
+            except Exception:
+                # Do not persist exception text, paths, command output, or secrets.
+                self.store.complete(job["job_id"], error="status_probe_failed")
+
+    def stop(self) -> None:
+        self.stopping.set()
+
+
+def serve() -> int:
+    bind = os.environ.get("HIS_AGENT_BIND", "127.0.0.1")
+    port_text = os.environ.get("HIS_AGENT_PORT", "9443")
+    allowed = {
+        item.strip()
+        for item in os.environ.get("HIS_ALLOWED_CLIENT_CN", "").split(",")
+        if item.strip()
+    }
+    if not allowed or any(len(item) > 128 for item in allowed):
+        raise RuntimeError("allowed_client_cn_required")
+    try:
+        port = int(port_text)
+    except ValueError as exc:
+        raise RuntimeError("port_invalid") from exc
+    if not 1 <= port <= 65535:
+        raise RuntimeError("port_invalid")
+
+    db_path = os.environ.get("HIS_AGENT_DB", DEFAULT_DB)
+    cert = os.environ.get("HIS_AGENT_CERT", DEFAULT_CERT)
+    key = os.environ.get("HIS_AGENT_KEY", DEFAULT_KEY)
+    ca = os.environ.get("HIS_AGENT_CLIENT_CA", DEFAULT_CA)
+    validate_runtime_paths(db_path, cert, key, ca)
+    context = build_tls_context(ca, cert, key)
+
+    from dispatch import dispatch
+    store = JobStore(db_path)
+    worker = JobWorker(store, dispatch)
+    server = AgentHTTPServer((bind, port), AgentHandler)
+    server.allowed_client_cns = allowed
+    server.store = store
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    worker.start()
+    try:
+        server.serve_forever(poll_interval=0.25)
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.stop()
+        worker.join(timeout=5)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(serve())
+    except (OSError, RuntimeError, ssl.SSLError) as exc:
+        sys.stderr.write("his-agent: startup_failed:" + (str(exc) if str(exc).isidentifier() else "configuration_invalid") + "\n")
+        raise SystemExit(1)
