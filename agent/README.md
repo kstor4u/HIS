@@ -111,3 +111,10 @@ It deliberately does not call `crowdsec_status` or `cscli`: the HIS diagnostic p
 `wrappers/node_status.py` checks CT 107 and the fixed Compose file `/opt/node/docker-compose.yml`. Its closed service set is `mongo` and `node`; both are required for an aggregate `running` state. Missing required services are reported as `not_found`, while stopped or unhealthy containers make the stack degraded. It returns only normalized component states, not container metadata, database details, application content, or logs.
 
 This is a container/process-level check only. It does not call the Node application's HTTP health endpoint or verify MongoDB queries, and it does not prove that the deployed application code is functional. Tests are mocked and require live pre-production validation.
+
+
+## Fixed XMRig status probe
+
+`wrappers/xmrig_status.py` checks CT 105 and reads only the fixed systemd unit `xmrig` using `systemctl show -p ActiveState --value xmrig`. An active unit is reported as running; inactive, failed, activating, or deactivating states are degraded. No mining configuration, wallet/pool details, resource metrics, or logs are returned.
+
+This reports only systemd's unit state. It does not validate mining pool connectivity, accepted shares, hash rate, or the behavior of the separate `xmrig-monitor` service. Tests are mocked and require live pre-production validation.
