@@ -29,6 +29,11 @@ jobs:
             bash -n "$script"
           done
           echo "Validated ${#scripts[@]} shell scripts."
+      - name: Test fixed ProxUI status probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s agent/tests -v
       - name: Validate MANIFEST entries
         shell: bash
         run: |
