@@ -51,7 +51,7 @@ class MTLSAgentIntegrationTests(unittest.TestCase):
             str(cls.directory / "server.key"),
         )
         cls.client_context = cls._client_context("client")
-        cls.unauthorized_context = cls._client_context("not-allowlisted")
+        cls.unauthorized_context = cls._client_context("unauthorized")
 
     @classmethod
     def tearDownClass(cls):
