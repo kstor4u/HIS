@@ -7,8 +7,11 @@ Install root-owned on the Proxmox host; do not expose this script directly.
 from __future__ import annotations
 
 import json
+import os
+import selectors
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 
 GUEST_ID = "114"
@@ -22,28 +25,66 @@ class ProbeError(Exception):
 
 
 def run_fixed(argv: list[str]) -> str:
+    """Run a fixed command while bounding both runtime and captured stdout."""
+    process = None
+    selector = selectors.DefaultSelector()
+    output = bytearray()
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+
     try:
-        result = subprocess.run(
+        process = subprocess.Popen(
             argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            check=False,
-            timeout=TIMEOUT_SECONDS,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
+            shell=False,
             env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C"},
+            close_fds=True,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ProbeError("probe_command_failed") from exc
+        assert process.stdout is not None
+        os.set_blocking(process.stdout.fileno(), False)
+        selector.register(process.stdout, selectors.EVENT_READ)
 
-    output = result.stdout[:MAX_OUTPUT_BYTES]
-    if len(result.stdout.encode("utf-8", errors="replace")) > MAX_OUTPUT_BYTES:
-        raise ProbeError("probe_output_too_large")
-    if result.returncode != 0:
-        raise ProbeError("probe_command_failed")
-    return output.strip()
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ProbeError("probe_timeout")
+            events = selector.select(remaining)
+            if not events:
+                raise ProbeError("probe_timeout")
+
+            chunk = os.read(process.stdout.fileno(), min(4096, MAX_OUTPUT_BYTES + 1 - len(output)))
+            if not chunk:
+                break
+            output.extend(chunk)
+            if len(output) > MAX_OUTPUT_BYTES:
+                raise ProbeError("probe_output_too_large")
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ProbeError("probe_timeout")
+        try:
+            return_code = process.wait(timeout=remaining)
+        except subprocess.TimeoutExpired as exc:
+            raise ProbeError("probe_timeout") from exc
+        if return_code != 0:
+            raise ProbeError("probe_command_failed")
+        return output.decode("utf-8", errors="replace").strip()
+    except ProbeError:
+        raise
+    except OSError as exc:
+        raise ProbeError("probe_command_failed") from exc
+    finally:
+        selector.close()
+        if process is not None:
+            if process.poll() is None:
+                process.kill()
+            try:
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
+            if process.stdout is not None:
+                process.stdout.close()
 
 
 def normalize_state(value: str) -> str:
@@ -77,8 +118,8 @@ def parse_compose_status(raw: str) -> list[dict[str, str]]:
         if name in ALLOWED_COMPONENTS and isinstance(state, str):
             components[name] = normalize_state(state)
 
-    if not components:
-        raise ProbeError("compose_components_missing")
+    if set(components) != ALLOWED_COMPONENTS:
+        raise ProbeError("compose_components_incomplete")
 
     return [
         {"name": name, "state": components[name]}
