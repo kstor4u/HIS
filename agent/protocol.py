@@ -141,7 +141,7 @@ class ReplayLedger:
         if len(body_sha256) != 64 or any(c not in "0123456789abcdef" for c in body_sha256):
             raise ProtocolError("body_digest_invalid")
         now_value = int(datetime.now(timezone.utc).timestamp()) if now_epoch is None else now_epoch
-        with self._connect() as connection:
+        with closing(self._connect()) as connection:
             connection.execute("BEGIN IMMEDIATE")
             connection.execute("DELETE FROM consumed_requests WHERE expires_at < ?", (now_value,))
             row = connection.execute(
