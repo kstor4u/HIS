@@ -70,6 +70,23 @@ class DispatcherTests(unittest.TestCase):
                 "observedAt": "2026-12-21T00:00:00+00:00",
             }, "swag")
 
+    def test_rejects_non_string_component_state(self):
+        with self.assertRaisesRegex(dispatch.DispatchError, "wrapper_component_invalid"):
+            dispatch._validate_result({
+                "schemaVersion": 1, "serviceId": "swag", "operation": "status",
+                "guestId": 101, "state": "running",
+                "components": [{"name": "swag", "state": {"unexpected": True}}],
+                "observedAt": "2026-12-21T00:00:00+00:00",
+            }, "swag")
+
+    def test_rejects_boolean_schema_version(self):
+        with self.assertRaisesRegex(dispatch.DispatchError, "wrapper_response_identity_invalid"):
+            dispatch._validate_result({
+                "schemaVersion": True, "serviceId": "swag", "operation": "status",
+                "guestId": 101, "state": "running", "components": [],
+                "observedAt": "2026-12-21T00:00:00+00:00",
+            }, "swag")
+
     def test_rejects_arbitrary_component_state(self):
         with self.assertRaisesRegex(dispatch.DispatchError, "wrapper_component_invalid"):
             dispatch._validate_result({
