@@ -131,3 +131,12 @@ This is not a functional AI test: it does not call the Ollama API, load a model,
 `wrappers/wireguard_status.py` checks CT 106 and the fixed systemd unit `wg-quick@wg0`. It returns only the unit state and never calls `wg show`, `wg-homelab status`, peer listings, endpoint checks, or Tor tests. It therefore exposes no public keys, VPN addresses, peer names, endpoints, latest handshakes, exit routing, or Tor egress details.
 
 This is a service-state check only. It does not prove that UDP is reachable, that a peer can establish a tunnel, that forwarding works, or that DNS/routes behave correctly. Tests are mocked and require live pre-production validation.
+
+
+## Local allowlisted dispatcher
+
+`dispatch.py` is a development-stage local dispatcher for the read-only probes. It accepts one bounded JSON request on standard input with exactly four fields: `schemaVersion`, UUID `requestId`, allowlisted `serviceId`, and `operation=status`. It rejects extra fields, duplicate JSON keys, unknown services/operations, malformed IDs, and oversized input.
+
+The dispatcher maps each service ID to one fixed wrapper filename. It never accepts a path, executable, shell fragment, guest ID, or positional argument from the request. It starts the selected wrapper with the current Python interpreter, `shell=False`, a minimal environment, a timeout, and bounded output; then validates the wrapper's response before returning it with the request ID for correlation.
+
+This is not a network service and does not implement authentication, mTLS, replay protection, durable jobs, rate limiting, or remote access. The dispatcher and wrapper directory must be installed as root-owned, non-writable files before any privileged use. It is not yet approved for production or service installation.
