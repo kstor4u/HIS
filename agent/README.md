@@ -140,3 +140,19 @@ This is a service-state check only. It does not prove that UDP is reachable, tha
 The dispatcher maps each service ID to one fixed wrapper filename. It never accepts a path, executable, shell fragment, guest ID, or positional argument from the request. It starts the selected wrapper with the current Python interpreter, `shell=False`, a minimal environment, a timeout, and bounded output; then validates the wrapper's response before returning it with the request ID for correlation.
 
 This is not a network service and does not implement authentication, mTLS, replay protection, durable jobs, rate limiting, or remote access. The dispatcher and wrapper directory must be installed as root-owned, non-writable files before any privileged use. It is not yet approved for production or service installation.
+
+
+## Remote protocol foundation (not a network service)
+
+`protocol.py` is the first isolated implementation of the v1 remote-request contract. It currently:
+
+- accepts only bounded, strict JSON with protocol version 1 and exactly five fields;
+- requires a UUID request ID and timezone-aware timestamp within a 60-second clock-skew window;
+- accepts only the 13 existing read-only status probe IDs and operation `status`;
+- rejects duplicate JSON keys, unknown fields, unknown services/operations, malformed timestamps and oversized bodies;
+- hashes the exact request bytes and provides a SQLite replay ledger that classifies an identical request ID/body as duplicate and rejects reuse of the ID with a different body;
+- translates the validated request into the existing local dispatcher's narrower four-field input.
+
+The SQLite database and its parent directory must be owned by root and not writable by the ProxUI account. The caller must not dispatch a request classified as duplicate. The ledger is a primitive, not yet wired to an HTTP handler or durable job-result store.
+
+**Still not implemented:** TLS/mTLS listener, certificate provisioning/rotation, HTTP endpoints, job queue/results, rate limiting, service unit, installer, firewall rules, ProxUI client, or live-host validation. No remote access is enabled by this change.
